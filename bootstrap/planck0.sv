@@ -2036,7 +2036,7 @@
 
 (fun compile (e tail)
     (var t (gettag e))
-    (if (|| (== t IntT) (|| (== t BigT) (== t StringT))) (do
+    (if (|| (== t IntT) (|| (== t BigT) (|| (== t StringT) (== t ListT)))) (do
         (emit_const e)
         (return 0)
         ))
