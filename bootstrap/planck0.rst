@@ -93,6 +93,12 @@ other head makes an m-expression whose arguments are evaluated first, so
    name``. The type of a ``TypeOf{q, t}`` pattern is evaluated where the
    function is made.
 
+``Cons{a, b}``, ``Nil{}``
+   ``Cons{a, b}`` is a list of the head ``a`` and the tail ``b``, and
+   ``Nil{}`` is the empty list. A list is a value of the type ``List``, not
+   an m-expression. As a parameter pattern, ``Cons{p, q}`` and ``Nil{}`` match a
+   list. Under ``Quote``, ``Cons{a, b}`` is an ordinary m-expression.
+
 ``Fusion{f, g}``
    Gives a function that tries ``f`` and then ``g``, so it works as one
    function with several clauses. If ``f`` is ``none``, the value is ``g``.
@@ -179,7 +185,7 @@ Values and types
    ``equal``.
 
 ``type(v)``
-   The type of ``v``: ``Int``, ``String``, ``Symbol``, ``MExpr``, ``List`` (an m-expression headed ``Cons`` or ``Nil``), ``Function``,
+   The type of ``v``: ``Int``, ``String``, ``Symbol``, ``MExpr``, ``List``, ``Function``,
    ``Array``, ``PackedArray`` or a type made by ``type_new``. ``Type`` is the type
    of types. These are global variables that hold the types.
 

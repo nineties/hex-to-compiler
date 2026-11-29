@@ -309,6 +309,7 @@
 (def TypeT    0xb)
 (def DataT    0xc)
 (def BigT     0xd)
+(def ListT    0xe)
 
 (fun fprint_tag (chan tag)
     (if (== tag SymbolT) (fputs chan "Symbol")
@@ -567,6 +568,46 @@
     (return (mexpr tmpobj))
     )
 
+; a list is a node of the tag ListT: Nil is a node of no slot and
+; Cons is a node of the head and the tail
+(fun list_nil ()
+    (var l (allocate 8))
+    (set l 0 (make_header ListT 0 0))
+    (return l)
+    )
+
+(fun list_cons (a b)
+    (var l (allocate 12))
+    (set l 0 (make_header ListT 0 2))
+    (set l 1 a)
+    (set l 2 b)
+    (return l)
+    )
+
+(fun listhash (l)
+    (var h 5381)
+    (while (== (get_header_arg l) 2) (do
+        (= h (+ (+ (<< h 5) h) (hash (get l 1))))
+        (= l (get l 2))
+        ))
+    (return h)
+    )
+
+(fun list_values_equal (a b)
+    (while (&& (== (gettag a) ListT) (&& (== (gettag b) ListT) (== (get_header_arg a) 2))) (do
+        (if (!= (get_header_arg b) 2) (return 0))
+        (if (! (values_equal (get a 1) (get b 1))) (return 0))
+        (= a (get a 2))
+        (= b (get b 2))
+        ))
+    (if (&& (== (gettag a) ListT) (== (gettag b) ListT))
+        (do
+            (if (&& (== (get_header_arg a) 0) (== (get_header_arg b) 0)) (return 1))
+            (return 0)
+            ))
+    (return (values_equal a b))
+    )
+
 (fun bytes_equal (pa pb n)
     (while (> n 0) (do
         (if (!= (getb pa) (getb pb)) (return 0))
@@ -604,6 +645,7 @@
     (if (== t SymbolT) (return (symhash e)))
     (if (== t StringT) (return (strhash_n (get e 1) (get_header_arg e))))
     (if (== t MexprT) (return (mexprhash e)))
+    (if (== t ListT) (return (listhash e)))
     (if (== t ArrayT) (return (arrayhash e)))
     (if (== t PackedArrayT) (return (packedarrayhash e)))
     (if (== t DataT) (return (+ (* (hash (get e 2)) 31) (symhash (get e 1)))))
@@ -775,6 +817,8 @@
             ))
         (return 1)
         ))
+    (if (&& (== (gettag a) ListT) (== (gettag b) ListT))
+        (return (list_values_equal a b)))
     (if (&& (== (gettag a) ArrayT) (== (gettag b) ArrayT)) (do
         (= n (get_header_arg a))
         (if (!= (get_header_arg b) n) (return 0))
@@ -803,10 +847,8 @@
     (if (== t BigT) (return IntT_))
     (if (== t StringT) (return StringT_))
     (if (== t SymbolT) (return SymbolT_))
-    (if (== t MexprT) (do
-        (if (|| (== (get v 1) ConsS) (== (get v 1) NilS)) (return ListT_))
-        (return MExprT_)
-        ))
+    (if (== t MexprT) (return MExprT_))
+    (if (== t ListT) (return ListT_))
     (if (is_function v) (return FunctionT_))
     (if (== t ArrayT) (return ArrayT_))
     (if (== t PackedArrayT) (return PackedArrayT_))
@@ -921,8 +963,30 @@
     (fputs chan "]>")
     )
 
+(fun fprint_list (chan e)
+    (var first 1)
+    (fputs chan "[")
+    (while (== (get_header_arg e) 2) (do
+        (if (! first) (fputs chan ", "))
+        (= first 0)
+        (fprint chan (get e 1))
+        (= e (get e 2))
+        (if (!= (gettag e) ListT) (do
+            (fputs chan " :: ")
+            (fprint chan e)
+            (fputs chan "]")
+            (return 0)
+            ))
+        ))
+    (fputs chan "]")
+    )
+
 (fun fprint (chan e)
     (var t (gettag e))
+    (if (== t ListT) (do
+        (fprint_list chan e)
+        (return 0)
+        ))
     (if (== t IntT) (fputi chan (fixnum_to_int e))
     (if (== t BigT) (big_print chan e)
     (if (== t SymbolT) (fputs chan (sym_name e))
@@ -1367,6 +1431,8 @@
 (def OP_FUSION  15)
 (def OP_HANDLE  16)
 (def OP_PERFORM 17)
+(def OP_CONS    18)
+(def OP_NIL     19)
 
 (def PRIM_NATIVE 0)
 (def PRIM_EVAL   1)
@@ -1950,6 +2016,20 @@
         (emit OP_PERFORM)
         (return 0)
         ))
+    (if (== head ConsS) (do
+        (if (!= arity 2) (malformed e))
+        (compile (get e 2) 0)
+        (compile (get e 3) 0)
+        (emit OP_CONS)
+        (stack_effect -1)
+        (return 0)
+        ))
+    (if (== head NilS) (do
+        (if (!= arity 0) (malformed e))
+        (emit OP_NIL)
+        (stack_effect 1)
+        (return 0)
+        ))
     ; Tuple and other m-exprs: evaluate arguments and construct an m-expr
     (compile_construct e)
     )
@@ -2141,6 +2221,16 @@
                 (= tp (get (get env 0) (+ (fixnum_to_int (get tp 2)) 1))))
             (if (!= (typeof v) tp) (return 0))
             (return (match_pat (get p 2) v env idx))
+            ))
+        (if (== h ConsS) (do
+            (if (|| (!= (gettag v) ListT) (!= (get_header_arg v) 2)) (return 0))
+            (if (!= (get_header_arg p) 2) (return 0))
+            (if (! (match_pat (get p 2) (get v 1) env idx)) (return 0))
+            (return (match_pat (get p 3) (get v 2) env idx))
+            ))
+        (if (== h NilS) (do
+            (if (&& (== (gettag v) ListT) (== (get_header_arg v) 0)) (return 1))
+            (return 0)
             ))
         (if (!= (gettag v) MexprT) (return 0))
         (if (!= (get v 1) h) (return 0))
@@ -2376,6 +2466,12 @@
     (vm_push (mexprn h n vm_sp))
     )
 
+(fun op_cons ()
+    (var c (list_cons (get (- vm_sp 8)) (get (- vm_sp 4))))
+    (-= vm_sp 8)
+    (vm_push c)
+    )
+
 (fun op_fusion ()
     (var g (vm_pop))
     (var f (vm_pop))
@@ -2520,6 +2616,8 @@
             (OP_FUSION (op_fusion))
             (OP_HANDLE (op_handle))
             (OP_PERFORM (op_perform))
+            (OP_CONS (op_cons))
+            (OP_NIL (vm_push (list_nil)))
             (default (do
                 (eputs "invalid opcode\n")
                 (exit 1)
