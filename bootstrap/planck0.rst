@@ -179,7 +179,7 @@ Values and types
    ``equal``.
 
 ``type(v)``
-   The type of ``v``: ``Int``, ``String``, ``Symbol``, ``MExpr``, ``Function``,
+   The type of ``v``: ``Int``, ``String``, ``Symbol``, ``MExpr``, ``List``, ``Function``,
    ``Array``, ``PackedArray`` or a type made by ``type_new``. ``Type`` is the type
    of types. These are global variables that hold the types.
 
@@ -284,6 +284,15 @@ Arrays
 
 ``array_get(a, i)``, ``array_set(a, i, v)``, ``array_len(a)``
    Element access. ``array_set`` gives ``none``.
+
+``list_new()``, ``list_cons(h, t)``
+   A list is a value of its own type ``List``, not an m-expression. ``list_new``
+   gives the empty list, and ``list_cons`` gives the list that has ``h`` in front of
+   the list ``t``. Nothing else makes a list; ``Cons`` and ``Nil`` have no meaning.
+
+``list_is_empty(l)``, ``list_head(l)``, ``list_tail(l)``
+   Whether the list is empty, its first element and the list without it.
+   ``list_head`` and ``list_tail`` stop with an error for the empty list.
 
 ``array_copy(dst, di, src, si, n)``
    Copies ``n`` elements. The ranges may overlap.

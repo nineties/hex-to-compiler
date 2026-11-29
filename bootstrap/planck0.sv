@@ -309,6 +309,7 @@
 (def TypeT    0xb)
 (def DataT    0xc)
 (def BigT     0xd)
+(def ListT    0xe)
 
 (fun fprint_tag (chan tag)
     (if (== tag SymbolT) (fputs chan "Symbol")
@@ -567,6 +568,46 @@
     (return (mexpr tmpobj))
     )
 
+; a list is a node of the tag ListT: Nil is a node of no slot and
+; Cons is a node of the head and the tail
+(fun list_nil ()
+    (var l (allocate 8))
+    (set l 0 (make_header ListT 0 0))
+    (return l)
+    )
+
+(fun list_cons (a b)
+    (var l (allocate 12))
+    (set l 0 (make_header ListT 0 2))
+    (set l 1 a)
+    (set l 2 b)
+    (return l)
+    )
+
+(fun listhash (l)
+    (var h 5381)
+    (while (== (get_header_arg l) 2) (do
+        (= h (+ (+ (<< h 5) h) (hash (get l 1))))
+        (= l (get l 2))
+        ))
+    (return h)
+    )
+
+(fun list_values_equal (a b)
+    (while (&& (== (gettag a) ListT) (&& (== (gettag b) ListT) (== (get_header_arg a) 2))) (do
+        (if (!= (get_header_arg b) 2) (return 0))
+        (if (! (values_equal (get a 1) (get b 1))) (return 0))
+        (= a (get a 2))
+        (= b (get b 2))
+        ))
+    (if (&& (== (gettag a) ListT) (== (gettag b) ListT))
+        (do
+            (if (&& (== (get_header_arg a) 0) (== (get_header_arg b) 0)) (return 1))
+            (return 0)
+            ))
+    (return (values_equal a b))
+    )
+
 (fun bytes_equal (pa pb n)
     (while (> n 0) (do
         (if (!= (getb pa) (getb pb)) (return 0))
@@ -604,6 +645,7 @@
     (if (== t SymbolT) (return (symhash e)))
     (if (== t StringT) (return (strhash_n (get e 1) (get_header_arg e))))
     (if (== t MexprT) (return (mexprhash e)))
+    (if (== t ListT) (return (listhash e)))
     (if (== t ArrayT) (return (arrayhash e)))
     (if (== t PackedArrayT) (return (packedarrayhash e)))
     (if (== t DataT) (return (+ (* (hash (get e 2)) 31) (symhash (get e 1)))))
@@ -634,6 +676,7 @@
 (long StringT_)
 (long SymbolT_)
 (long MExprT_)
+(long ListT_)
 (long FunctionT_)
 (long ArrayT_)
 (long PackedArrayT_)
@@ -770,6 +813,8 @@
             ))
         (return 1)
         ))
+    (if (&& (== (gettag a) ListT) (== (gettag b) ListT))
+        (return (list_values_equal a b)))
     (if (&& (== (gettag a) ArrayT) (== (gettag b) ArrayT)) (do
         (= n (get_header_arg a))
         (if (!= (get_header_arg b) n) (return 0))
@@ -799,6 +844,7 @@
     (if (== t StringT) (return StringT_))
     (if (== t SymbolT) (return SymbolT_))
     (if (== t MexprT) (return MExprT_))
+    (if (== t ListT) (return ListT_))
     (if (is_function v) (return FunctionT_))
     (if (== t ArrayT) (return ArrayT_))
     (if (== t PackedArrayT) (return PackedArrayT_))
@@ -913,8 +959,30 @@
     (fputs chan "]>")
     )
 
+(fun fprint_list (chan e)
+    (var first 1)
+    (fputs chan "[")
+    (while (== (get_header_arg e) 2) (do
+        (if (! first) (fputs chan ", "))
+        (= first 0)
+        (fprint chan (get e 1))
+        (= e (get e 2))
+        (if (!= (gettag e) ListT) (do
+            (fputs chan " :: ")
+            (fprint chan e)
+            (fputs chan "]")
+            (return 0)
+            ))
+        ))
+    (fputs chan "]")
+    )
+
 (fun fprint (chan e)
     (var t (gettag e))
+    (if (== t ListT) (do
+        (fprint_list chan e)
+        (return 0)
+        ))
     (if (== t IntT) (fputi chan (fixnum_to_int e))
     (if (== t BigT) (big_print chan e)
     (if (== t SymbolT) (fputs chan (sym_name e))
@@ -1948,7 +2016,7 @@
 
 (fun compile (e tail)
     (var t (gettag e))
-    (if (|| (== t IntT) (|| (== t BigT) (== t StringT))) (do
+    (if (|| (== t IntT) (|| (== t BigT) (|| (== t StringT) (== t ListT)))) (do
         (emit_const e)
         (return 0)
         ))
@@ -3476,6 +3544,31 @@
     (return noneS)
     )
 
+(fun p_list_new () (return (list_nil)))
+
+(fun p_list_cons (h t)
+    (expect "list_cons" ListT t)
+    (return (list_cons h t))
+    )
+
+(fun p_list_is_empty (l)
+    (expect "list_is_empty" ListT l)
+    (if (== (get_header_arg l) 0) (return trueS))
+    (return falseS)
+    )
+
+(fun p_list_head (l)
+    (expect "list_head" ListT l)
+    (if (== (get_header_arg l) 0) (runtime_error "list_head: the list is empty: " l))
+    (return (get l 1))
+    )
+
+(fun p_list_tail (l)
+    (expect "list_tail" ListT l)
+    (if (== (get_header_arg l) 0) (runtime_error "list_tail: the list is empty: " l))
+    (return (get l 2))
+    )
+
 (fun p_array_len (a)
     (expect "array_len" ArrayT a)
     (return (fixnum (get_header_arg a)))
@@ -4354,6 +4447,7 @@ features:
     (= StringT_   (defines_type "String"))
     (= SymbolT_   (defines_type "Symbol"))
     (= MExprT_     (defines_type "MExpr"))
+    (= ListT_      (defines_type "List"))
     (= FunctionT_ (defines_type "Function"))
     (= ArrayT_    (defines_type "Array"))
     (= PackedArrayT_    (defines_type "PackedArray"))
@@ -4397,6 +4491,11 @@ features:
     (defprim "array_get" 2 p_array_get PRIM_NATIVE)
     (defprim "array_set" 3 p_array_set PRIM_NATIVE)
     (defprim "array_len" 1 p_array_len PRIM_NATIVE)
+    (defprim "list_new" 0 p_list_new PRIM_NATIVE)
+    (defprim "list_cons" 2 p_list_cons PRIM_NATIVE)
+    (defprim "list_is_empty" 1 p_list_is_empty PRIM_NATIVE)
+    (defprim "list_head" 1 p_list_head PRIM_NATIVE)
+    (defprim "list_tail" 1 p_list_tail PRIM_NATIVE)
     (defprim "array_copy" 5 p_array_copy PRIM_NATIVE)
     (defprim "hash"         1 p_hash    PRIM_NATIVE)
     (defprim "os_read_file" 1 p_read_file PRIM_NATIVE)
