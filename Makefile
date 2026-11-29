@@ -69,3 +69,4 @@ test-planck0: planck0
 	./planck0 bootstrap/tests/eval_env.pk
 	./planck0 bootstrap/tests/undef.pk
 	./planck0 bootstrap/tests/list_type.pk
+	./planck0 bootstrap/tests/packed_array.pk

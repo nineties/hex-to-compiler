@@ -297,13 +297,18 @@ Arrays
 ``array_copy(dst, di, src, si, n)``
    Copies ``n`` elements. The ranges may overlap.
 
-A packed array holds unboxed elements of one kind: ``packedarray_new_u8(n)``,
-``packedarray_new_u16(n)`` and ``packedarray_new_i32(n)`` make a zero-filled packed array.
+A packed array holds unboxed elements of one kind. ``packedarray_new_u8(n)``,
+``packedarray_new_i8(n)``, ``packedarray_new_u16(n)``, ``packedarray_new_i16(n)``,
+``packedarray_new_u32(n)``, ``packedarray_new_i32(n)``, ``packedarray_new_u64(n)`` and
+``packedarray_new_i64(n)`` make a zero-filled packed array; ``u`` is unsigned, ``i`` is
+signed and the number is the width in bits.
 ``packedarray_len``, ``packedarray_get``, ``packedarray_set`` and ``packedarray_copy`` are
 ``array_len``, ``array_get``, ``array_set`` and ``array_copy`` for packed arrays,
 with ``packedarray_copy`` requiring the same kind on both sides. ``packedarray_kind(a)``
-is the symbol ``u8``, ``u16`` or ``i32``. ``packedarray_set`` stops with an error
-for a value out of range for the kind.
+is the symbol ``u8``, ``i8``, ``u16``, ``i16``, ``u32``, ``i32``, ``u64`` or ``i64``.
+``packedarray_set`` stops with an error for a value out of range for the kind.
+``packedarray_get`` returns an integer of the full range of the kind, so an element of a
+``u32``, ``u64`` or ``i64`` array can be a big integer.
 
 Operating system
 ~~~~~~~~~~~~~~~~
