@@ -4958,6 +4958,7 @@ features:
     (gc_mark mexprtable)
     (gc_mark emptyTuple)
     (gc_mark global_table)
+    (gc_mark special_forms)
     (gc_mark scope_table)
     (gc_mark EnvT_)
     (gc_mark parse_str_buf)
