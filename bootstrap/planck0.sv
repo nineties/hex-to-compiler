@@ -205,6 +205,12 @@
 ; Both symbols and mexpr undergo interning,
 ; enabling O(1) equality testing via pointer comparison.
 
+(def OBJ_HEADER  0)
+(def STR_TEXT    1)
+(def SYM_NAME    1)
+(def LIST_HEAD   1)
+(def LIST_TAIL   2)
+
 ; === Hash table
 ; entry:
 ;     key: data
@@ -328,7 +334,7 @@
 
 (fun gettag (node)
     (if (& node 1) (return IntT))
-    (return (& (get node 0) 0xf))
+    (return (& (get node OBJ_HEADER) 0xf))
     )
 
 (fun expect (name tag val)
@@ -374,7 +380,7 @@
     )
 
 (fun get_header_arg (node)
-    (var header (get node 0))
+    (var header (get node OBJ_HEADER))
     (return (>> header 5))
     )
 
@@ -401,18 +407,18 @@
     (var n (strlen text))
     (var data (allocate 8))
     (reject_multibyte "string" text n)
-    (set data 0 (make_header StringT 0 n))
-    (set data 1 text)
+    (set data OBJ_HEADER (make_header StringT 0 n))
+    (set data STR_TEXT text)
     (return data)
     )
 
 (fun cstr (s)
-    (return (strndup (get s 1) (str_len s)))
+    (return (strndup (get s STR_TEXT) (str_len s)))
     )
 
 (fun str_text (str)
     (expect "str_text" StringT str)
-    (return (get str 1))
+    (return (get str STR_TEXT))
     )
 
 ; hash and equality of the strings with a length (the text may hold \0)
@@ -448,8 +454,8 @@
     (if data (return data))
     (var name (strndup text n))
     (var sym (allocate 8))
-    (set sym 0 0)
-    (set sym 1 name)
+    (set sym OBJ_HEADER 0)
+    (set sym SYM_NAME name)
     (= sym_probe_len n)
     (table_insert symtable name sym)
     (return sym)
@@ -461,7 +467,7 @@
 
 (fun sym_name (sym)
     (expect "sym_name" SymbolT sym)
-    (return (get sym 1))
+    (return (get sym SYM_NAME))
     )
 
 (fun symhash (sym)
@@ -571,23 +577,23 @@
 ; Cons is a node of the head and the tail
 (fun list_nil ()
     (var l (allocate 8))
-    (set l 0 (make_header ListT 0 0))
+    (set l OBJ_HEADER (make_header ListT 0 0))
     (return l)
     )
 
 (fun list_cons (a b)
     (var l (allocate 12))
-    (set l 0 (make_header ListT 0 2))
-    (set l 1 a)
-    (set l 2 b)
+    (set l OBJ_HEADER (make_header ListT 0 2))
+    (set l LIST_HEAD a)
+    (set l LIST_TAIL b)
     (return l)
     )
 
 (fun listhash (l)
     (var h 5381)
     (while (== (get_header_arg l) 2) (do
-        (= h (+ (+ (<< h 5) h) (hash (get l 1))))
-        (= l (get l 2))
+        (= h (+ (+ (<< h 5) h) (hash (get l LIST_HEAD))))
+        (= l (get l LIST_TAIL))
         ))
     (return h)
     )
@@ -595,9 +601,9 @@
 (fun list_values_equal (a b)
     (while (&& (== (gettag a) ListT) (&& (== (gettag b) ListT) (== (get_header_arg a) 2))) (do
         (if (!= (get_header_arg b) 2) (return 0))
-        (if (! (values_equal (get a 1) (get b 1))) (return 0))
-        (= a (get a 2))
-        (= b (get b 2))
+        (if (! (values_equal (get a LIST_HEAD) (get b LIST_HEAD))) (return 0))
+        (= a (get a LIST_TAIL))
+        (= b (get b LIST_TAIL))
         ))
     (if (&& (== (gettag a) ListT) (== (gettag b) ListT))
         (do
@@ -642,7 +648,7 @@
         ))
     (if (== t BigT) (return (big_hash e)))
     (if (== t SymbolT) (return (symhash e)))
-    (if (== t StringT) (return (strhash_n (get e 1) (get_header_arg e))))
+    (if (== t StringT) (return (strhash_n (get e STR_TEXT) (get_header_arg e))))
     (if (== t MexprT) (return (mexprhash e)))
     (if (== t ListT) (return (listhash e)))
     (if (== t ArrayT) (return (arrayhash e)))
@@ -776,8 +782,8 @@
 
 (fun str_values_equal (a b)
     (var n (get_header_arg a))
-    (var pa (get a 1))
-    (var pb (get b 1))
+    (var pa (get a STR_TEXT))
+    (var pb (get b STR_TEXT))
     (if (!= n (get_header_arg b)) (return 0))
     (while (> n 0) (do
         (if (!= (getb pa) (getb pb)) (return 0))
@@ -960,8 +966,8 @@
     (while (== (get_header_arg e) 2) (do
         (if (! first) (fputs chan ", "))
         (= first 0)
-        (fprint chan (get e 1))
-        (= e (get e 2))
+        (fprint chan (get e LIST_HEAD))
+        (= e (get e LIST_TAIL))
         (if (!= (gettag e) ListT) (do
             (fputs chan " :: ")
             (fprint chan e)
@@ -1286,15 +1292,15 @@
 
 (fun rest_str (text raw)
     (if (u> raw parse_end) (= raw parse_end))
-    (var len (- (get_header_arg text) (- raw (get text 1))))
+    (var len (- (get_header_arg text) (- raw (get text STR_TEXT))))
     (return (str_n raw len))
     )
 
 (fun parse (text)
     (char[] 4 ret)
     (expect "parse" StringT text)
-    (= parse_end (+ (get text 1) (str_len text)))
-    (var raw (skip_spaces (get text 1)))
+    (= parse_end (+ (get text STR_TEXT) (str_len text)))
+    (var raw (skip_spaces (get text STR_TEXT)))
     (if (>= raw parse_end)
         (return (tup2 (mexpr0 EofS) (rest_str text raw)))
         )
@@ -3038,7 +3044,7 @@
 
 (fun big_print (chan b)
     (var s (big_to_str b))
-    (write chan (get s 1) (str_len s))
+    (write chan (get s STR_TEXT) (str_len s))
     )
 
 (fun big_to_str_base (b base)
@@ -3120,7 +3126,7 @@
 
 (fun parse_big (text neg)
     (var n (str_len text))
-    (var s (get text 1))
+    (var s (get text STR_TEXT))
     (var i 0)
     (var base 10)
     (var d 0)
@@ -3343,8 +3349,8 @@
 ; a string object for text of length n (text is not copied)
 (fun str_n (text n)
     (var data (allocate 8))
-    (set data 0 (make_header StringT 0 n))
-    (set data 1 text)
+    (set data OBJ_HEADER (make_header StringT 0 n))
+    (set data STR_TEXT text)
     (return data)
     )
 
@@ -3361,7 +3367,7 @@
     (expect "str_ord" StringT s)
     (= n (index_arg "str_ord" i))
     (if (|| (< n 0) (>= n (str_len s))) (named_error "str_ord" "index out of range: " i))
-    (return (fixnum (getb (get s 1) n)))
+    (return (fixnum (getb (get s STR_TEXT) n)))
     )
 
 ; str_sub(s, i, j): bytes from i to j-1. The text is shared when j is the end.
@@ -3376,7 +3382,7 @@
     (if (|| (< i 0) (|| (> j len) (> i j))) (do
         (runtime_error "str_sub: index out of range: " (mexpr3 TupleS s oi oj))
         ))
-    (return (str_n (+ (get s 1) i) (- j i)))
+    (return (str_n (+ (get s STR_TEXT) i) (- j i)))
     )
 
 (fun p_strcat (a b)
@@ -3388,8 +3394,8 @@
     (= n (str_len a))
     (= m (str_len b))
     (= text (allocate (+ n m)))
-    (memcpy text (get a 1) n)
-    (memcpy (+ text n) (get b 1) m)
+    (memcpy text (get a STR_TEXT) n)
+    (memcpy (+ text n) (get b STR_TEXT) m)
     (return (str_n text (+ n m)))
     )
 
@@ -3421,7 +3427,7 @@
     (= i 0)
     (while (< i count) (do
         (= item (get a (+ i first)))
-        (memcpy (+ text pos) (get item 1) (str_len item))
+        (memcpy (+ text pos) (get item STR_TEXT) (str_len item))
         (+= pos (str_len item))
         (+= i 1)
         ))
@@ -3441,8 +3447,8 @@
     (= n (str_len s))
     (= m (str_len part))
     (if (|| (< i 0) (> i n)) (named_error "str_find" "index out of range: " from))
-    (= sp (get s 1))
-    (= pp (get part 1))
+    (= sp (get s STR_TEXT))
+    (= pp (get part STR_TEXT))
     (while (<= (+ i m) n) (do
         (= k 0)
         (while (&& (< k m) (== (getb sp (+ i k)) (getb pp k))) (+= k 1))
@@ -3462,8 +3468,8 @@
     (= n (str_len a))
     (if (< (str_len b) n) (= n (str_len b)))
     (while (< i n) (do
-        (= x (getb (get a 1) i))
-        (= y (getb (get b 1) i))
+        (= x (getb (get a STR_TEXT) i))
+        (= y (getb (get b STR_TEXT) i))
         (if (< x y) (return (fixnum -1)))
         (if (> x y) (return (fixnum 1)))
         (+= i 1)
@@ -3474,7 +3480,7 @@
     )
 
 (fun expect_no_null (name s)
-    (var p (get s 1))
+    (var p (get s STR_TEXT))
     (var n (str_len s))
     (while (> n 0) (do
         (if (== (getb p) 0) (named_error name "string contains NULL: " s))
@@ -3486,7 +3492,7 @@
 (fun p_intern (s)
     (expect "sym_intern" StringT s)
     (expect_no_null "sym_intern" s)
-    (return (sym_n (get s 1) (str_len s)))
+    (return (sym_n (get s STR_TEXT) (str_len s)))
     )
 
 ; sym_name(s): the name of the symbol s as a string (the inverse of sym_intern)
@@ -3557,13 +3563,13 @@
 (fun p_list_head (l)
     (expect "list_head" ListT l)
     (if (== (get_header_arg l) 0) (runtime_error "list_head: the list is empty: " l))
-    (return (get l 1))
+    (return (get l LIST_HEAD))
     )
 
 (fun p_list_tail (l)
     (expect "list_tail" ListT l)
     (if (== (get_header_arg l) 0) (runtime_error "list_tail: the list is empty: " l))
-    (return (get l 2))
+    (return (get l LIST_TAIL))
     )
 
 (fun p_array_len (a)
@@ -3911,7 +3917,7 @@
     (expect "os_write_file" StringT path)
     (expect_no_null "os_write_file" path)
     (expect "os_write_file" StringT x)
-    (return (write_all path (get x 1) (str_len x)))
+    (return (write_all path (get x STR_TEXT) (str_len x)))
     )
 
 (fun p_write_bytes (path x)
@@ -4307,7 +4313,7 @@
             (if (&& (>= fd0 0) (pollfd_ready pf 0)) (do
                 (= chunk (- in_len in_pos))
                 (if (> chunk 4096) (= chunk 4096))
-                (= r (write fd0 (+ (get input 1) in_pos) chunk))
+                (= r (write fd0 (+ (get input STR_TEXT) in_pos) chunk))
                 (if (> r 0) (+= in_pos r))
                 (if (|| (<= r 0) (>= in_pos in_len)) (do
                     (close fd0)
@@ -4368,8 +4374,8 @@
 (fun name_less (a b)
     (var na (str_len a))
     (var nb (str_len b))
-    (var pa (get a 1))
-    (var pb (get b 1))
+    (var pa (get a STR_TEXT))
+    (var pb (get b STR_TEXT))
     (var i 0)
     (while 1 (do
         (if (== i na) (do
