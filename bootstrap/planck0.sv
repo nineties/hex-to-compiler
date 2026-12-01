@@ -223,30 +223,38 @@
 ;     equal-func
 ;     buckets[]
 
+(def TBL_SIZE     0)
+(def TBL_HASH     1)
+(def TBL_EQUAL    2)
+(def TBL_BUCKET0  3)
+(def ENT_KEY      0)
+(def ENT_VAL      1)
+(def ENT_NEXT     2)
+
 (fun make_table (size hash equal)
-    (var table (allocate (* 4 (+ 3 size))))
+    (var table (allocate (* 4 (+ TBL_BUCKET0 size))))
     (var i 0)
-    (set table 0 size)
-    (set table 1 hash)
-    (set table 2 equal)
+    (set table TBL_SIZE size)
+    (set table TBL_HASH hash)
+    (set table TBL_EQUAL equal)
     (while (< i size) (do
-        (set table (+ 3 i) 0)
+        (set table (+ TBL_BUCKET0 i) 0)
         (+= i 1)
         ))
     (return table)
     )
 
 (fun table_slot (table key)
-    (var hash_func (get table 1))
-    (return (+ 3 (& (hash_func key) (- (get table 0) 1))))
+    (var hash_func (get table TBL_HASH))
+    (return (+ TBL_BUCKET0 (& (hash_func key) (- (get table TBL_SIZE) 1))))
     )
 
 (fun table_lookup (table key)
-    (var equal_func (get table 2))
+    (var equal_func (get table TBL_EQUAL))
     (var ent (get table (table_slot table key)))
     (while ent (do
-        (if (equal_func (get ent 0) key) (return (get ent 1)))
-        (= ent (get ent 2))
+        (if (equal_func (get ent ENT_KEY) key) (return (get ent ENT_VAL)))
+        (= ent (get ent ENT_NEXT))
         ))
     (return 0)
     )
@@ -254,38 +262,38 @@
 (fun table_insert (table key val)
     (var slot (table_slot table key))
     (var new_ent (allocate (* 4 3)))
-    (set new_ent 0 key)
-    (set new_ent 1 val)
-    (set new_ent 2 (get table slot))
+    (set new_ent ENT_KEY key)
+    (set new_ent ENT_VAL val)
+    (set new_ent ENT_NEXT (get table slot))
     (set table slot new_ent)
     )
 
 (fun table_set (table key val)
-    (var equal_func (get table 2))
+    (var equal_func (get table TBL_EQUAL))
     (var ent (get table (table_slot table key)))
     (while ent (do
-        (if (equal_func (get ent 0) key) (do
-            (set ent 1 val)
+        (if (equal_func (get ent ENT_KEY) key) (do
+            (set ent ENT_VAL val)
             (return 0)
             ))
-        (= ent (get ent 2))
+        (= ent (get ent ENT_NEXT))
         ))
     (table_insert table key val)
     (return 0)
     )
 
 (fun table_remove (table key)
-    (var equal_func (get table 2))
+    (var equal_func (get table TBL_EQUAL))
     (var slot (table_slot table key))
     (var ent (get table slot))
     (var prev 0)
     (while ent (do
-        (if (equal_func (get ent 0) key) (do
-            (if prev (set prev 2 (get ent 2)) (set table slot (get ent 2)))
+        (if (equal_func (get ent ENT_KEY) key) (do
+            (if prev (set prev ENT_NEXT (get ent ENT_NEXT)) (set table slot (get ent ENT_NEXT)))
             (return 1)
             ))
         (= prev ent)
-        (= ent (get ent 2))
+        (= ent (get ent ENT_NEXT))
         ))
     (return 0)
     )
@@ -730,11 +738,14 @@
     (return global_table)
     )
 
+(def GLOBAL_VALUE  0)
+(def GLOBAL_NAME   1)
+
 (fun define_global (sym)
     (var cell (allocate 8))
     (var table (current_table))
-    (set cell 0 0)
-    (set cell 1 sym)
+    (set cell GLOBAL_VALUE 0)
+    (set cell GLOBAL_NAME sym)
     (table_set table sym cell)
     (return cell)
     )
@@ -1459,6 +1470,12 @@
 (def CX_BLOCK    6)
 (def CX_TOPLEVEL 7)
 
+(def CENV_SYM    0)
+(def CENV_LEVEL  1)
+(def CENV_SLOT   2)
+(def CENV_NEXT   3)
+(def ENV_PARENT  0)
+
 (long cbuf_pos)
 (long cbuf_end)
 (long cctx)
@@ -1543,10 +1560,10 @@
     (var slot (get cctx CX_NSLOTS))
     (var ent (allocate 16))
     (set cctx CX_NSLOTS (+ slot 1))
-    (set ent 0 sym)
-    (set ent 1 (get cctx CX_LEVEL))
-    (set ent 2 slot)
-    (set ent 3 cenv)
+    (set ent CENV_SYM sym)
+    (set ent CENV_LEVEL (get cctx CX_LEVEL))
+    (set ent CENV_SLOT slot)
+    (set ent CENV_NEXT cenv)
     (= cenv ent)
     (return slot)
     )
@@ -1554,8 +1571,8 @@
 (fun cenv_lookup (sym)
     (var ent cenv)
     (while ent (do
-        (if (== (get ent 0) sym) (return ent))
-        (= ent (get ent 3))
+        (if (== (get ent CENV_SYM) sym) (return ent))
+        (= ent (get ent CENV_NEXT))
         ))
     (return 0)
     )
@@ -1601,8 +1618,8 @@
     (if ent
         (do
             (emit OP_LOAD)
-            (emit (- (get cctx CX_LEVEL) (get ent 1)))
-            (emit (get ent 2))
+            (emit (- (get cctx CX_LEVEL) (get ent CENV_LEVEL)))
+            (emit (get ent CENV_SLOT))
             (emit sym)
             )
         (do
@@ -1619,8 +1636,8 @@
 (fun check_param_unique (sym)
     (var ent cenv)
     (while (!= ent param_base) (do
-        (if (== (get ent 0) sym) (compile_error "not implemented: duplicate parameter name" sym))
-        (= ent (get ent 3))
+        (if (== (get ent CENV_SYM) sym) (compile_error "not implemented: duplicate parameter name" sym))
+        (= ent (get ent CENV_NEXT))
         ))
     )
 
@@ -1785,7 +1802,7 @@
         (return 0)
         ))
     (= ent (cenv_lookup x))
-    (if (&& ent (== (get ent 1) (get cctx CX_LEVEL))) (return 1))
+    (if (&& ent (== (get ent CENV_LEVEL) (get cctx CX_LEVEL))) (return 1))
     (return 0)
     )
 
@@ -1897,8 +1914,8 @@
         (if ent
             (do
                 (emit OP_STORE)
-                (emit (- (get cctx CX_LEVEL) (get ent 1)))
-                (emit (get ent 2))
+                (emit (- (get cctx CX_LEVEL) (get ent CENV_LEVEL)))
+                (emit (get ent CENV_SLOT))
                 )
             (do
                 (emit OP_GSET)
@@ -2144,7 +2161,7 @@
 
 (fun new_env (code parent)
     (var env (allocate (* 4 (+ 1 (get code C_NSLOTS)))))
-    (set env 0 parent)
+    (set env ENV_PARENT parent)
     (return env)
     )
 
@@ -2523,7 +2540,7 @@
                 (+= vm_pc 12)
                 (= env vm_env)
                 (while (> d 0) (do
-                    (= env (get env 0))
+                    (= env (get env ENV_PARENT))
                     (-= d 1)
                     ))
                 (= v (get env (+ i 1)))
@@ -2537,7 +2554,7 @@
                 (+= vm_pc 8)
                 (= env vm_env)
                 (while (> d 0) (do
-                    (= env (get env 0))
+                    (= env (get env ENV_PARENT))
                     (-= d 1)
                     ))
                 (set env (+ i 1) (get (- vm_sp 4)))
@@ -2545,20 +2562,20 @@
             (OP_GLOAD (do
                 (= cell (get vm_pc))
                 (+= vm_pc 4)
-                (= v (get cell 0))
-                (if (! v) (runtime_error "undefined variable: " (get cell 1)))
+                (= v (get cell GLOBAL_VALUE))
+                (if (! v) (runtime_error "undefined variable: " (get cell GLOBAL_NAME)))
                 (set vm_sp v)
                 (+= vm_sp 4)
                 ))
             (OP_GDEF (do
                 (= cell (get vm_pc))
                 (+= vm_pc 4)
-                (set cell 0 (get (- vm_sp 4)))
+                (set cell GLOBAL_VALUE (get (- vm_sp 4)))
                 ))
             (OP_GSET (do
                 (= cell (get vm_pc))
                 (+= vm_pc 4)
-                (set cell 0 (get (- vm_sp 4)))
+                (set cell GLOBAL_VALUE (get (- vm_sp 4)))
                 ))
             (OP_POP (-= vm_sp 4))
             (OP_JMP (do
@@ -4486,9 +4503,9 @@
 (fun init_sysinfo ()
     (var features (allocate 4))
     (set features 0 (make_header ArrayT 1 0))
-    (set (define_global (sym "planck_target")) 0 (str_from_c "i386-linux"))
-    (set (define_global (sym "planck_version")) 0 (str_from_c (planck_version_text)))
-    (set (define_global (sym "planck_features")) 0 features)
+    (set (define_global (sym "planck_target")) GLOBAL_VALUE (str_from_c "i386-linux"))
+    (set (define_global (sym "planck_version")) GLOBAL_VALUE (str_from_c (planck_version_text)))
+    (set (define_global (sym "planck_features")) GLOBAL_VALUE features)
     )
 
 (fun print_version ()
@@ -4561,7 +4578,7 @@ features:
 (fun defines_type (name)
     (var s (sym name))
     (var t (new_type s))
-    (set (define_global s) 0 t)
+    (set (define_global s) GLOBAL_VALUE t)
     (return t)
     )
 
