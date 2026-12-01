@@ -1923,7 +1923,7 @@
         (emit OP_POP)
         (stack_effect -1)
         ))
-    (compile (mexpr2 SetS (get e MX_ARG0) (mexpr2 FusionS (get e MX_ARG0) (get e MX_ARG1))) 0)
+    (compile (mexpr2 SetS (get e MX_ARG0) (mexpr2 FusionS (get e MX_ARG1) (get e MX_ARG0))) 0)
     )
 
 (fun compile_set (e tail)
@@ -2541,7 +2541,7 @@
     (var g (vm_pop))
     (var f (vm_pop))
     ; none | g is g, so that the first f(p) = e after fun f is the function itself.
-    (if (== f noneS) (vm_push g) (vm_push (fusion f g)))
+    (if (== f noneS) (vm_push g) (if (== g noneS) (vm_push f) (vm_push (fusion f g))))
     )
 
 (fun op_handle ()

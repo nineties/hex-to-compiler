@@ -58,8 +58,8 @@ other head makes an m-expression whose arguments are evaluated first, so
    Tuple{x, 1}}}`` is allowed after ``Def{x, 1}``.
 
 ``Defun{f, Lambda{...}}``
-   Defines ``f`` as ``Fusion{f, Lambda{...}}``. Repeating it adds a clause to
-   the function. To rebuild a function with other clauses, write ``Undef{f}``
+   Defines ``f`` as ``Fusion{Lambda{...}, f}``. Repeating it adds a clause to
+   the function, and the clause defined later is tried first. To rebuild a function with other clauses, write ``Undef{f}``
    first.
 
 ``Undef{x}``
@@ -95,7 +95,7 @@ other head makes an m-expression whose arguments are evaluated first, so
 
 ``Fusion{f, g}``
    Gives a function that tries ``f`` and then ``g``, so it works as one
-   function with several clauses. If ``f`` is ``none``, the value is ``g``.
+   function with several clauses. If one of them is ``none``, the value is the other.
 
 ``Quote{e}``
    Gives ``e`` unevaluated.
