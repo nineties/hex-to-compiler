@@ -642,8 +642,10 @@
     (return h)
     )
 
+(def PA_KIND  1)
+
 (fun packedarrayhash (a)
-    (return (+ (* (strhash_n (packedarray_data a) (* (get_header_arg a) (packedarray_size (get a 1)))) 31) (get a 1)))
+    (return (+ (* (strhash_n (packedarray_data a) (* (get_header_arg a) (packedarray_size (get a PA_KIND)))) 31) (get a PA_KIND)))
     )
 
 (fun hash (e)
@@ -840,9 +842,9 @@
         (return 1)
         ))
     (if (&& (== (gettag a) PackedArrayT) (== (gettag b) PackedArrayT)) (do
-        (if (!= (get a 1) (get b 1)) (return 0))
+        (if (!= (get a PA_KIND) (get b PA_KIND)) (return 0))
         (if (!= (get_header_arg a) (get_header_arg b)) (return 0))
-        (= n (* (get_header_arg a) (packedarray_size (get a 1))))
+        (= n (* (get_header_arg a) (packedarray_size (get a PA_KIND))))
         (return (bytes_equal (packedarray_data a) (packedarray_data b) n))
         ))
     (if (&& (== (gettag a) DataT) (== (gettag b) DataT)) (do
@@ -963,7 +965,7 @@
     )
 
 (fun fprint_packedarray (chan e)
-    (var kind (get e 1))
+    (var kind (get e PA_KIND))
     (fputs chan "<")
     (fputs chan (packedarray_kind_text kind))
     (fputs chan "[")
@@ -2644,6 +2646,11 @@
 
 (def BIG_BASE 32768)
 (def BIG_MASK 32767)
+(def BIG_DIGIT0  1)
+(def BIG_DIGIT1  2)
+(def BIG_DIGIT2  3)
+(def BIG_DIGIT3  4)
+(def BIG_DIGIT4  5)
 
 (fun is_num (v)
     (if (& v 1) (return 1))
@@ -2711,9 +2718,9 @@
         (= x (- x))
         ))
     (= b (big_new 3 neg))
-    (set b 1 (& x BIG_MASK))
-    (set b 2 (& (>> x 15) BIG_MASK))
-    (set b 3 (>> x 30))
+    (set b BIG_DIGIT0 (& x BIG_MASK))
+    (set b BIG_DIGIT1 (& (>> x 15) BIG_MASK))
+    (set b BIG_DIGIT2 (>> x 30))
     (return b)
     )
 
@@ -2728,9 +2735,9 @@
     (var d2 0)
     (var limit 0)
     (if (<= n 3) (do
-        (if (>= n 1) (= v (get b 1)))
-        (if (>= n 2) (= v (| v (<< (get b 2) 15))))
-        (if (>= n 3) (= d2 (get b 3)))
+        (if (>= n 1) (= v (get b BIG_DIGIT0)))
+        (if (>= n 2) (= v (| v (<< (get b BIG_DIGIT1) 15))))
+        (if (>= n 3) (= d2 (get b BIG_DIGIT2)))
         (if (<= d2 1) (do
             (= v (| v (<< d2 30)))
             (= limit (+ (- (<< 1 30) 1) neg))
@@ -2878,7 +2885,7 @@
         (return 0)
         ))
     (if (== lb 1) (do
-        (set r 1 (mag_divsmall a (get b 1) q))
+        (set r BIG_DIGIT0 (mag_divsmall a (get b BIG_DIGIT0) q))
         (return 0)
         ))
     (= d (/ BIG_BASE (+ (get b lb) 1)))
@@ -3684,7 +3691,7 @@
     (if (|| (< i 0) (> i 0x7ffffff)) (runtime_error "bad packedarray length: " n))
     (= a (allocate (+ 8 (* i (packedarray_size kind)))))
     (set a 0 (make_header PackedArrayT 1 i))
-    (set a 1 kind)
+    (set a PA_KIND kind)
     (return a)
     )
 
@@ -3713,16 +3720,16 @@
 
 (fun p_packedarray_kind (a)
     (expect "packedarray_kind" PackedArrayT a)
-    (return (sym (packedarray_kind_text (get a 1))))
+    (return (sym (packedarray_kind_text (get a PA_KIND))))
     )
 
 (fun num_from_words (lo hi neg)
     (var b (big_new 5 neg))
-    (set b 1 (& lo BIG_MASK))
-    (set b 2 (& (>> lo 15) BIG_MASK))
-    (set b 3 (& (| (>> lo 30) (<< hi 2)) BIG_MASK))
-    (set b 4 (& (>> hi 13) BIG_MASK))
-    (set b 5 (>> hi 28))
+    (set b BIG_DIGIT0 (& lo BIG_MASK))
+    (set b BIG_DIGIT1 (& (>> lo 15) BIG_MASK))
+    (set b BIG_DIGIT2 (& (| (>> lo 30) (<< hi 2)) BIG_MASK))
+    (set b BIG_DIGIT3 (& (>> hi 13) BIG_MASK))
+    (set b BIG_DIGIT4 (>> hi 28))
     (return (big_norm b neg))
     )
 
@@ -3796,9 +3803,9 @@
         (= x (- 0 x))
         ))
     (= b (big_new 3 neg))
-    (set b 1 (& x BIG_MASK))
-    (set b 2 (& (>> x 15) BIG_MASK))
-    (set b 3 (>> x 30))
+    (set b BIG_DIGIT0 (& x BIG_MASK))
+    (set b BIG_DIGIT1 (& (>> x 15) BIG_MASK))
+    (set b BIG_DIGIT2 (>> x 30))
     (return b)
     )
 
@@ -3806,13 +3813,13 @@
     (var mag 0)
     (check_num "packedarray_set" v)
     (if (& v 1) (return (fixnum_to_int v)))
-    (= mag (| (| (get v 1) (<< (get v 2) 15)) (<< (get v 3) 30)))
+    (= mag (| (| (get v BIG_DIGIT0) (<< (get v BIG_DIGIT1) 15)) (<< (get v BIG_DIGIT2) 30)))
     (if (== (big_ulen v) 3) (do
-        (if (== (get v 3) 1) (do
+        (if (== (get v BIG_DIGIT2) 1) (do
             (if (big_neg v) (return (- 0 mag)))
             (return mag)
             ))
-        (if (&& (&& (== (get v 3) 2) (big_neg v)) (== (| (get v 1) (get v 2)) 0))
+        (if (&& (&& (== (get v BIG_DIGIT2) 2) (big_neg v)) (== (| (get v BIG_DIGIT0) (get v BIG_DIGIT1)) 0))
             (return mag))
         ))
     (runtime_error "packedarray_set: not an i32: " v)
@@ -3825,7 +3832,7 @@
     (var d 0)
     (var x 0)
     (= n (packedarray_index "packedarray_get" a i))
-    (= kind (get a 1))
+    (= kind (get a PA_KIND))
     (= d (packedarray_data a))
     (if (>= kind 5) (return (packedarray_get_wide d n kind)))
     (if (== kind 0) (return (fixnum (getb d n))))
@@ -3849,7 +3856,7 @@
     (var d 0)
     (var x 0)
     (= n (packedarray_index "packedarray_set" a i))
-    (= kind (get a 1))
+    (= kind (get a PA_KIND))
     (= d (packedarray_data a))
     (if (>= kind 5) (return (packedarray_set_wide d n kind v)))
     (if (== kind 2) (= x (i32_arg v))
@@ -3889,14 +3896,14 @@
     (var tmp 0)
     (expect "packedarray_copy" PackedArrayT dst)
     (expect "packedarray_copy" PackedArrayT src)
-    (if (!= (get dst 1) (get src 1)) (runtime_error "packedarray_copy: kinds differ: " src))
+    (if (!= (get dst PA_KIND) (get src PA_KIND)) (runtime_error "packedarray_copy: kinds differ: " src))
     (= d (index_arg "packedarray_copy" di))
     (= s (index_arg "packedarray_copy" si))
     (= cnt (index_arg "packedarray_copy" n))
     (if (|| (< cnt 0) (|| (< d 0) (|| (< s 0)
         (|| (> (+ d cnt) (get_header_arg dst)) (> (+ s cnt) (get_header_arg src))))))
         (runtime_error "packedarray_copy: index out of range: " n))
-    (= size (packedarray_size (get dst 1)))
+    (= size (packedarray_size (get dst PA_KIND)))
     ; an overlapping copy in one array goes through a temporary copy
     (if (== dst src) (do
         (= tmp (allocate (+ (* cnt size) 1)))
@@ -3941,7 +3948,7 @@
     (expect "os_write_bytes" StringT path)
     (expect_no_null "os_write_bytes" path)
     (expect "os_write_bytes" PackedArrayT x)
-    (if (!= (get x 1) 0) (runtime_error "os_write_bytes: u8 array is expected: " x))
+    (if (!= (get x PA_KIND) 0) (runtime_error "os_write_bytes: u8 array is expected: " x))
     (return (write_all path (packedarray_data x) (get_header_arg x)))
     )
 
@@ -3963,7 +3970,7 @@
         ))
     (= a (allocate (+ 8 size)))
     (set a 0 (make_header PackedArrayT 1 size))
-    (set a 1 0)
+    (set a PA_KIND 0)
     (while (< r size) (do
         (= m (read fd (+ (packedarray_data a) r) (- size r)))
         (if (<= m 0) (do
@@ -4205,7 +4212,7 @@
     (if (< cap 8192) (= cap 8192))
     (= b (allocate (+ 8 cap)))
     (set b 0 (make_header PackedArrayT 1 cap))
-    (set b 1 0)
+    (set b PA_KIND 0)
     (if a (memcpy (packedarray_data b) (packedarray_data a) len))
     (return b)
     )
