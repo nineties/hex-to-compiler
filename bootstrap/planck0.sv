@@ -3175,11 +3175,15 @@
     (return (parse_big text 0))
     )
 
+(fun check_divisor (a b)
+    (if (== b (fixnum 0)) (runtime_error "division by zero: " a))
+    )
+
 (fun p_div (a b)
     (var q 0)
     (check_num "int_div" a)
     (check_num "int_div" b)
-    (if (== b 1) (runtime_error "division by zero: " a))
+    (check_divisor a b)
     (if (&& (& a 1) (& b 1)) (do
         (= q (sdiv (fixnum_to_int a) (fixnum_to_int b)))
         (if (fits_fixnum q) (return (fixnum q)))
@@ -3201,7 +3205,7 @@
     (var q 0)
     (check_num "int_quo" a)
     (check_num "int_quo" b)
-    (if (== b 1) (runtime_error "division by zero: " a))
+    (check_divisor a b)
     (if (&& (& a 1) (& b 1)) (do
         (= q (fdiv (fixnum_to_int a) (fixnum_to_int b)))
         (if (fits_fixnum q) (return (fixnum q)))
@@ -3214,7 +3218,7 @@
     (var y 0)
     (check_num "int_mod" a)
     (check_num "int_mod" b)
-    (if (== b 1) (runtime_error "division by zero: " a))
+    (check_divisor a b)
     (if (&& (& a 1) (& b 1)) (do
         (= x (fixnum_to_int a))
         (= y (fixnum_to_int b))
