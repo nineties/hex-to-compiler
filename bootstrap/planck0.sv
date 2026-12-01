@@ -622,6 +622,20 @@
     (return 1)
     )
 
+(def LAMBDA_CODE    1)
+(def LAMBDA_ENV     2)
+(def PRIM_FN        1)
+(def PRIM_NAME      2)
+(def PRIM_TYPE      2)
+(def PRIM_KIND      3)
+(def CONT_TOP       1)
+(def CONT_BOUNDARY  2)
+(def FUSION_FUN1    1)
+(def FUSION_FUN2    2)
+(def DATA_TYPE      1)
+(def DATA_VALUE     2)
+(def TYPE_NAME      1)
+
 (fun arrayhash (a)
     (var h 5381)
     (var n (get_header_arg a))
@@ -652,7 +666,7 @@
     (if (== t ListT) (return (listhash e)))
     (if (== t ArrayT) (return (arrayhash e)))
     (if (== t PackedArrayT) (return (packedarrayhash e)))
-    (if (== t DataT) (return (+ (* (hash (get e 2)) 31) (symhash (get e 1)))))
+    (if (== t DataT) (return (+ (* (hash (get e DATA_VALUE)) 31) (symhash (get e DATA_TYPE)))))
     ; other objects are hashed by their addresses
     (return (symhash e))
     )
@@ -662,8 +676,8 @@
     (if (! (is_function f1)) (named_error "Fusion" "function is expected: " f1))
     (if (! (is_function f2)) (named_error "Fusion" "function is expected: " f2))
     (set obj 0 (make_header FusionT 0 0))
-    (set obj 1 f1)
-    (set obj 2 f2)
+    (set obj FUSION_FUN1 f1)
+    (set obj FUSION_FUN2 f2)
     (return obj)
     )
 
@@ -834,8 +848,8 @@
         (return (bytes_equal (packedarray_data a) (packedarray_data b) n))
         ))
     (if (&& (== (gettag a) DataT) (== (gettag b) DataT)) (do
-        (if (!= (get a 1) (get b 1)) (return 0))
-        (return (values_equal (get a 2) (get b 2)))
+        (if (!= (get a DATA_TYPE) (get b DATA_TYPE)) (return 0))
+        (return (values_equal (get a DATA_VALUE) (get b DATA_VALUE)))
         ))
     (return 0)
     )
@@ -851,7 +865,7 @@
     (if (is_function v) (return FunctionT_))
     (if (== t ArrayT) (return ArrayT_))
     (if (== t PackedArrayT) (return PackedArrayT_))
-    (if (== t DataT) (return (get v 1)))
+    (if (== t DataT) (return (get v DATA_TYPE)))
     (if (== t TypeT) (return TypeT_))
     (not_reachable "typeof")
     )
@@ -938,12 +952,12 @@
     )
 
 (fun fprint_lambda (chan e)
-    (var pats (get (get e 1) 2)) ; patterns of the code object
+    (var pats (get (get e LAMBDA_CODE) 2)) ; patterns of the code object
     (var i 0)
     (var arity (get_header_arg e))
     (fputs chan "<lambda:(")
     (while (< i arity) (do
-        (fprint chan (restore_types (get pats (+ 2 i)) (get e 2)))
+        (fprint chan (restore_types (get pats (+ 2 i)) (get e LAMBDA_ENV)))
         (+= i 1)
         (if (< i arity) (fputs chan ", "))
         ))
@@ -991,7 +1005,7 @@
     (if (== t LambdaT) (fprint_lambda chan e)
     (if (== t PrimT) (do
         (fputs chan "<prim:")
-        (fprint chan (get e 2))
+        (fprint chan (get e PRIM_NAME))
         (fputs chan ">")
         )
     (if (== t ContT) (fputs chan "<cont>")
@@ -999,14 +1013,14 @@
     (if (== t PackedArrayT) (fprint_packedarray chan e)
     (if (== t DataT) (do
         (fputs chan "#<")
-        (fprint chan (get (get e 1) 1))
+        (fprint chan (get (get e DATA_TYPE) TYPE_NAME))
         (fputs chan ">")
         )
-    (if (== t TypeT) (fprint chan (get e 1))
+    (if (== t TypeT) (fprint chan (get e TYPE_NAME))
     (if (== t FusionT) (do
-        (fprint chan (get e 1))
+        (fprint chan (get e FUSION_FUN1))
         (fputs chan "|")
-        (fprint chan (get e 2))
+        (fprint chan (get e FUSION_FUN2))
         )
         (fputs chan "<?>")
         )))))))))))))
@@ -2259,18 +2273,18 @@
     (var code 0)
     (var env 0)
     (if (== t FusionT) (do
-        (= r (select (get f 1) args nargs))
+        (= r (select (get f FUSION_FUN1) args nargs))
         (if r (return r))
-        (return (select (get f 2) args nargs))
+        (return (select (get f FUSION_FUN2) args nargs))
         ))
     (if (== t LambdaT) (do
-        (= code (get f 1))
+        (= code (get f LAMBDA_CODE))
         (= r (get code C_ARITY))
         (if (!= r nargs) (do
             ; only a function whose last parameter is a rest pattern takes other numbers of arguments
             (if (! (&& (> r 0) (is_rest_pat (get (get code C_PATS) (+ r 1))))) (return 0))
             ))
-        (= env (new_env code (get f 2)))
+        (= env (new_env code (get f LAMBDA_ENV)))
         (if (! (match_args (get code C_PATS) args nargs env)) (return 0))
         (= sel_env env)
         (return f)
@@ -2289,8 +2303,8 @@
 ; resume the continuation k with x. the result goes to caller.
 ; The frames of k are copied onto the frame stack just above caller.
 (fun resume (k x caller)
-    (var top (get k 1))
-    (var b (get k 2))
+    (var top (get k CONT_TOP))
+    (var b (get k CONT_BOUNDARY))
     (var f top)
     (var total (get top F_SIZE))
     (while (!= f b) (do
@@ -2319,8 +2333,8 @@
 (fun new_data (type value)
     (var d (allocate 12))
     (set d 0 (make_header DataT 0 1))
-    (set d 1 type)
-    (set d 2 value)
+    (set d DATA_TYPE type)
+    (set d DATA_VALUE value)
     (return d)
     )
 
@@ -2331,33 +2345,33 @@
     (var v 0)
     (var code 0)
     (if (== t LambdaT) (do
-        (enter (get callee 1) sel_env caller 0)
+        (enter (get callee LAMBDA_CODE) sel_env caller 0)
         (return 0)
         ))
     (if (== t PrimT) (do
-        (if (== (get callee 3) PRIM_EVAL) (do
+        (if (== (get callee PRIM_KIND) PRIM_EVAL) (do
             (= v (get args 1))
-            (if (|| (!= (gettag v) DataT) (!= (get v 1) EnvT_))
+            (if (|| (!= (gettag v) DataT) (!= (get v DATA_TYPE) EnvT_))
                 (runtime_error "eval: not an environment: " v))
-            (if (== (get v 2) global_table) (= scope_table 0) (= scope_table (get v 2)))
+            (if (== (get v DATA_VALUE) global_table) (= scope_table 0) (= scope_table (get v DATA_VALUE)))
             (= code (compile_toplevel (get args 0)))
             (= scope_table 0)
             (enter code (new_env code 0) caller 0)
             (return 0)
             ))
-        (if (== (get callee 3) PRIM_NEW) (do
-            (= v (new_data (get callee 2) (get args 0)))
+        (if (== (get callee PRIM_KIND) PRIM_NEW) (do
+            (= v (new_data (get callee PRIM_TYPE) (get args 0)))
             (deliver caller v)
             (return 0)
             ))
-        (if (== (get callee 3) PRIM_UNWRAP) (do
+        (if (== (get callee PRIM_KIND) PRIM_UNWRAP) (do
             (= v (get args 0))
-            (if (|| (!= (gettag v) DataT) (!= (get v 1) (get callee 2)))
+            (if (|| (!= (gettag v) DataT) (!= (get v DATA_TYPE) (get callee PRIM_TYPE)))
                 (runtime_error "unwrap: not a value of the type: " v))
-            (deliver caller (get v 2))
+            (deliver caller (get v DATA_VALUE))
             (return 0)
             ))
-        (= fn (get callee 1))
+        (= fn (get callee PRIM_FN))
         (if (== nargs 0) (= v (fn))
         (if (== nargs 1) (= v (fn (get args 0)))
         (if (== nargs 2) (= v (fn (get args 0) (get args 1)))
@@ -2418,8 +2432,8 @@
     (var code (fetch))
     (var clo (allocate 12))
     (set clo 0 (make_header LambdaT 0 (get code C_ARITY)))
-    (set clo 1 code)
-    (set clo 2 vm_env)
+    (set clo LAMBDA_CODE code)
+    (set clo LAMBDA_ENV vm_env)
     (vm_push clo)
     )
 
@@ -2446,10 +2460,10 @@
 (fun op_handle ()
     (var handler (vm_pop))
     (var body (vm_pop))
-    (var code (get body 1))
+    (var code (get body LAMBDA_CODE))
     (if (! (is_function handler)) (named_error "Handle" "function is expected for the handler: " handler))
     (save_regs)
-    (enter code (new_env code (get body 2)) vm_frame handler)
+    (enter code (new_env code (get body LAMBDA_ENV)) vm_frame handler)
     )
 
 ; copy the frames from top to the boundary b into the heap and make a
@@ -2468,8 +2482,8 @@
         ))
     (set last F_CALLER 0)
     (set k 0 (make_header ContT 0 0))
-    (set k 1 first)
-    (set k 2 last)
+    (set k CONT_TOP first)
+    (set k CONT_BOUNDARY last)
     (return k)
     )
 
@@ -3315,7 +3329,7 @@
 
 (fun p_type_name (t)
     (expect "type_name" TypeT t)
-    (return (get t 1))
+    (return (get t TYPE_NAME))
     )
 
 (fun p_type_new (name)
@@ -3325,13 +3339,13 @@
     (expect "type_new" SymbolT name)
     (= type (new_type name))
     (set wrap 0 (make_header PrimT 0 1))
-    (set wrap 1 0)
-    (set wrap 2 type)
-    (set wrap 3 PRIM_NEW)
+    (set wrap PRIM_FN 0)
+    (set wrap PRIM_TYPE type)
+    (set wrap PRIM_KIND PRIM_NEW)
     (set unwrap 0 (make_header PrimT 0 1))
-    (set unwrap 1 0)
-    (set unwrap 2 type)
-    (set unwrap 3 PRIM_UNWRAP)
+    (set unwrap PRIM_FN 0)
+    (set unwrap PRIM_TYPE type)
+    (set unwrap PRIM_KIND PRIM_UNWRAP)
     (return (mexpr3 TupleS type wrap unwrap))
     )
 
@@ -4543,16 +4557,16 @@ features:
     (var prim (allocate 16))
     (var s (sym name))
     (set prim 0 (make_header PrimT 0 arity))
-    (set prim 1 fn)
-    (set prim 2 s)
-    (set prim 3 kind)
+    (set prim PRIM_FN fn)
+    (set prim PRIM_NAME s)
+    (set prim PRIM_KIND kind)
     (set (define_global s) 0 prim)
     )
 
 (fun new_type (name)
     (var type (allocate 8))
     (set type 0 (make_header TypeT 0 0))
-    (set type 1 name)
+    (set type TYPE_NAME name)
     (return type)
     )
 
