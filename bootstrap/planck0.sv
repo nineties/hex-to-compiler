@@ -779,6 +779,8 @@
     (= emptyTuple   (mexpr0 TupleS))
     )
 
+(def ARR_ELEM0  1)
+
 (fun str_values_equal (a b)
     (var n (get_header_arg a))
     (var pa (get a 1))
@@ -822,7 +824,7 @@
         (= n (get_header_arg a))
         (if (!= (get_header_arg b) n) (return 0))
         (while (< i n) (do
-            (if (! (values_equal (get a (+ i 1)) (get b (+ i 1)))) (return 0))
+            (if (! (values_equal (get a (+ i ARR_ELEM0)) (get b (+ i ARR_ELEM0)))) (return 0))
             (+= i 1)
             ))
         (return 1)
@@ -3305,7 +3307,7 @@
     (= a (allocate (* 4 (+ n 1))))
     (set a 0 (make_header ArrayT 1 n))
     (while (< i n) (do
-        (set a (+ i 1) (get m (+ i 2)))
+        (set a (+ i ARR_ELEM0) (get m (+ i 2)))
         (+= i 1)
         ))
     (return a)
@@ -3519,7 +3521,7 @@
     (set a 0 (make_header ArrayT 1 i))
     (while (> i 0) (do
         (-= i 1)
-        (set a (+ i 1) noneS)
+        (set a (+ i ARR_ELEM0) noneS)
         ))
     (return a)
     )
@@ -3536,13 +3538,13 @@
 (fun p_array_get (a i)
     (var n 0)
     (= n (array_index "array_get" a i))
-    (return (get a (+ n 1)))
+    (return (get a (+ n ARR_ELEM0)))
     )
 
 (fun p_array_set (a i v)
     (var n 0)
     (= n (array_index "array_set" a i))
-    (set a (+ n 1) v)
+    (set a (+ n ARR_ELEM0) v)
     (return noneS)
     )
 
@@ -3594,12 +3596,12 @@
         (= i cnt)
         (while (> i 0) (do
             (= i (- i 1))
-            (set dst (+ (+ d i) 1) (get src (+ (+ s i) 1)))
+            (set dst (+ (+ d i) ARR_ELEM0) (get src (+ (+ s i) ARR_ELEM0)))
             ))
         (return noneS)
         ))
     (while (< i cnt) (do
-        (set dst (+ (+ d i) 1) (get src (+ (+ s i) 1)))
+        (set dst (+ (+ d i) ARR_ELEM0) (get src (+ (+ s i) ARR_ELEM0)))
         (= i (+ i 1))
         ))
     (return noneS)
@@ -4348,9 +4350,9 @@
     (if (== (& st 127) 0) (= rv (& (>> st 8) 255)))
     (= res (allocate 16))
     (set res 0 (make_header ArrayT 1 3))
-    (set res 1 (fixnum rv))
-    (set res 2 (spawn_text ob olen))
-    (set res 3 (spawn_text eb elen))
+    (set res ARR_ELEM0 (fixnum rv))
+    (set res (+ ARR_ELEM0 1) (spawn_text ob olen))
+    (set res (+ ARR_ELEM0 2) (spawn_text eb elen))
     (return (io_ok res))
     )
 
@@ -4364,7 +4366,7 @@
     (var i 0)
     (set a 0 (make_header ArrayT 1 cap))
     (while (< i cap) (do
-        (set a (+ i 1) noneS)
+        (set a (+ i ARR_ELEM0) noneS)
         (+= i 1)
         ))
     (return a)
@@ -4474,7 +4476,7 @@
     (= a (allocate (* 4 (+ n 1))))
     (set a 0 (make_header ArrayT 1 n))
     (while (< i n) (do
-        (set a (+ i 1) (str_from_c (get cmd_argv (+ i 1))))
+        (set a (+ i ARR_ELEM0) (str_from_c (get cmd_argv (+ i 1))))
         (+= i 1)
         ))
     (return a)
