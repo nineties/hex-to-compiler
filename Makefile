@@ -31,8 +31,8 @@ plisp2: bootstrap/plisp2.sv pforth bootstrap/plisp.fs $(SASM_SOURCES) $(ASM_SOUR
 	-chmod +x $@
 
 planck0: bootstrap/planck0.sv plisp2 $(SASM_LIBS)
-	-time ./plisp2 bootstrap/sasm.lisp $< $@
-	-chmod +x $@
+	time ./plisp2 bootstrap/sasm.lisp $< $@
+	chmod +x $@
 
 %: %.s pforth bootstrap/plisp.fs $(ASM_SOURCES)
 	-time $(PLISP) bootstrap/asm.lisp $< $@
