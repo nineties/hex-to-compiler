@@ -61,12 +61,4 @@ test-sasm: bootstrap/sasm/examples/switch
 
 test-planck0: planck0
 	./planck0 /dev/null
-	./planck0 bootstrap/tests/parse_rest.pk
-	./planck0 bootstrap/tests/nul_free.pk
-	./planck0 bootstrap/tests/multibyte.pk
-	./planck0 bootstrap/tests/str_join.pk
-	./planck0 bootstrap/tests/os_run.pk
-	./planck0 bootstrap/tests/eval_env.pk
-	./planck0 bootstrap/tests/undef.pk
-	./planck0 bootstrap/tests/list_type.pk
-	./planck0 bootstrap/tests/packed_array.pk
+	for t in bootstrap/tests/*.pk; do ./planck0 $$t || { echo "failed: $$t"; exit 1; }; done
