@@ -4154,6 +4154,21 @@
 (def SYS_WAIT4 114)
 (def SYS_DUP2 63)
 (def SYS_POLL 168)
+(def POLLIN 1)
+(def POLLOUT 4)
+(def POLLFD_SIZE 8)
+(def POLLFD_REVENTS 6)
+
+(fun pollfd_set (pf i fd events)
+    (set pf (* i 2) fd)
+    (set pf (+ (* i 2) 1) events)
+    )
+
+(fun pollfd_ready (pf i)
+    (var p (+ (* i POLLFD_SIZE) POLLFD_REVENTS))
+    (if (| (getb pf p) (getb pf (+ p 1))) (return 1))
+    (return 0)
+    )
 (def SYS_PIPE2 331)
 (def SYS_SIGNAL 48)
 (def O_CLOEXEC 0x80000)
@@ -4281,18 +4296,15 @@
         (= fd0 -1)
         ))
     (while (|| (>= fd0 0) (|| (>= fd1 0) (>= fd2 0))) (do
-        (set pf 0 fd0)
-        (set pf 1 4)
-        (set pf 2 fd1)
-        (set pf 3 1)
-        (set pf 4 fd2)
-        (set pf 5 1)
+        (pollfd_set pf 0 fd0 POLLOUT)
+        (pollfd_set pf 1 fd1 POLLIN)
+        (pollfd_set pf 2 fd2 POLLIN)
         (= r (syscall SYS_POLL pf 3 -1))
         (if (< r 0) (do
             (if (!= r -4) (return (io_err "poll" path)))
             ))
         (if (>= r 0) (do
-            (if (&& (>= fd0 0) (!= (| (getb pf 6) (getb pf 7)) 0)) (do
+            (if (&& (>= fd0 0) (pollfd_ready pf 0)) (do
                 (= chunk (- in_len in_pos))
                 (if (> chunk 4096) (= chunk 4096))
                 (= r (write fd0 (+ (get input 1) in_pos) chunk))
@@ -4302,7 +4314,7 @@
                     (= fd0 -1)
                     ))
                 ))
-            (if (&& (>= fd1 0) (!= (| (getb pf 14) (getb pf 15)) 0)) (do
+            (if (&& (>= fd1 0) (pollfd_ready pf 1)) (do
                 (= ob (spawn_room ob olen))
                 (= r (read fd1 (+ (packedarray_data ob) olen) (- (get_header_arg ob) olen)))
                 (if (<= r 0) (do
@@ -4311,7 +4323,7 @@
                     ))
                 (if (> r 0) (+= olen r))
                 ))
-            (if (&& (>= fd2 0) (!= (| (getb pf 22) (getb pf 23)) 0)) (do
+            (if (&& (>= fd2 0) (pollfd_ready pf 2)) (do
                 (= eb (spawn_room eb elen))
                 (= r (read fd2 (+ (packedarray_data eb) elen) (- (get_header_arg eb) elen)))
                 (if (<= r 0) (do
@@ -4338,6 +4350,8 @@
     )
 
 (def SYS_GETDENTS64 220)
+(def DIRENT_RECLEN 16)
+(def DIRENT_NAME 19)
 (def O_DIRECTORY 0x10000)
 
 (fun name_array (cap)
@@ -4396,15 +4410,15 @@
     (while (> n 0) (do
         (= off 0)
         (while (< off n) (do
-            (= reclen (| (getb buf (+ off 16)) (<< (getb buf (+ off 17)) 8)))
+            (= reclen (| (getb buf (+ off DIRENT_RECLEN)) (<< (getb buf (+ off (+ DIRENT_RECLEN 1))) 8)))
             (= len 0)
-            (while (!= (getb buf (+ off (+ 19 len))) 0) (+= len 1))
-            (if (! (|| (&& (== len 1) (== (getb buf (+ off 19)) 46))
-                       (&& (== len 2) (&& (== (getb buf (+ off 19)) 46) (== (getb buf (+ off 20)) 46))))) (do
+            (while (!= (getb buf (+ off (+ DIRENT_NAME len))) 0) (+= len 1))
+            (if (! (|| (&& (== len 1) (== (getb buf (+ off DIRENT_NAME)) 46))
+                       (&& (== len 2) (&& (== (getb buf (+ off DIRENT_NAME)) 46) (== (getb buf (+ off (+ DIRENT_NAME 1))) 46))))) (do
                 (= data (allocate len))
                 (= j 0)
                 (while (< j len) (do
-                    (setb data j (getb buf (+ off (+ 19 j))))
+                    (setb data j (getb buf (+ off (+ DIRENT_NAME j))))
                     (+= j 1)
                     ))
                 (if (== count cap) (do
