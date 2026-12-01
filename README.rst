@@ -66,21 +66,6 @@ The definition of the Planck language (the syntax) and its libraries are in
 `nineties/planck <https://github.com/nineties/planck>`_. This repository keeps only
 what ``planck0`` needs to start: an empty ``planck/init.pk``.
 
-Run a file with ``planck0``::
-
-   $ ./planck0 /dev/null
-
-Integers are 31 bits and become arbitrary-precision integers on overflow.
-There is no floating point. Strings are sequences of bytes (ASCII).
-
-Arguments after the file name go to the program.
-
-Information about the processor is in the global variables planck_target
-("i386-linux"), planck_version (a string) and planck_features (an array
-of strings, empty in planck0). ./planck0 --version prints planck0 and the version,
-and ./planck0 --info prints target:, version: and features:; both
-exit without reading a program.
-
 Test
 ----
 
