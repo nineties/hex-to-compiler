@@ -205,6 +205,12 @@
 ; Both symbols and mexpr undergo interning,
 ; enabling O(1) equality testing via pointer comparison.
 
+(def OBJ_HEADER  0)
+(def STR_TEXT    1)
+(def SYM_NAME    1)
+(def LIST_HEAD   1)
+(def LIST_TAIL   2)
+
 ; === Hash table
 ; entry:
 ;     key: data
@@ -217,30 +223,38 @@
 ;     equal-func
 ;     buckets[]
 
+(def TBL_SIZE     0)
+(def TBL_HASH     1)
+(def TBL_EQUAL    2)
+(def TBL_BUCKET0  3)
+(def ENT_KEY      0)
+(def ENT_VAL      1)
+(def ENT_NEXT     2)
+
 (fun make_table (size hash equal)
-    (var table (allocate (* 4 (+ 3 size))))
+    (var table (allocate (* 4 (+ TBL_BUCKET0 size))))
     (var i 0)
-    (set table 0 size)
-    (set table 1 hash)
-    (set table 2 equal)
+    (set table TBL_SIZE size)
+    (set table TBL_HASH hash)
+    (set table TBL_EQUAL equal)
     (while (< i size) (do
-        (set table (+ 3 i) 0)
+        (set table (+ TBL_BUCKET0 i) 0)
         (+= i 1)
         ))
     (return table)
     )
 
 (fun table_slot (table key)
-    (var hash_func (get table 1))
-    (return (+ 3 (& (hash_func key) (- (get table 0) 1))))
+    (var hash_func (get table TBL_HASH))
+    (return (+ TBL_BUCKET0 (& (hash_func key) (- (get table TBL_SIZE) 1))))
     )
 
 (fun table_lookup (table key)
-    (var equal_func (get table 2))
+    (var equal_func (get table TBL_EQUAL))
     (var ent (get table (table_slot table key)))
     (while ent (do
-        (if (equal_func (get ent 0) key) (return (get ent 1)))
-        (= ent (get ent 2))
+        (if (equal_func (get ent ENT_KEY) key) (return (get ent ENT_VAL)))
+        (= ent (get ent ENT_NEXT))
         ))
     (return 0)
     )
@@ -248,38 +262,38 @@
 (fun table_insert (table key val)
     (var slot (table_slot table key))
     (var new_ent (allocate (* 4 3)))
-    (set new_ent 0 key)
-    (set new_ent 1 val)
-    (set new_ent 2 (get table slot))
+    (set new_ent ENT_KEY key)
+    (set new_ent ENT_VAL val)
+    (set new_ent ENT_NEXT (get table slot))
     (set table slot new_ent)
     )
 
 (fun table_set (table key val)
-    (var equal_func (get table 2))
+    (var equal_func (get table TBL_EQUAL))
     (var ent (get table (table_slot table key)))
     (while ent (do
-        (if (equal_func (get ent 0) key) (do
-            (set ent 1 val)
+        (if (equal_func (get ent ENT_KEY) key) (do
+            (set ent ENT_VAL val)
             (return 0)
             ))
-        (= ent (get ent 2))
+        (= ent (get ent ENT_NEXT))
         ))
     (table_insert table key val)
     (return 0)
     )
 
 (fun table_remove (table key)
-    (var equal_func (get table 2))
+    (var equal_func (get table TBL_EQUAL))
     (var slot (table_slot table key))
     (var ent (get table slot))
     (var prev 0)
     (while ent (do
-        (if (equal_func (get ent 0) key) (do
-            (if prev (set prev 2 (get ent 2)) (set table slot (get ent 2)))
+        (if (equal_func (get ent ENT_KEY) key) (do
+            (if prev (set prev ENT_NEXT (get ent ENT_NEXT)) (set table slot (get ent ENT_NEXT)))
             (return 1)
             ))
         (= prev ent)
-        (= ent (get ent 2))
+        (= ent (get ent ENT_NEXT))
         ))
     (return 0)
     )
@@ -328,7 +342,7 @@
 
 (fun gettag (node)
     (if (& node 1) (return IntT))
-    (return (& (get node 0) 0xf))
+    (return (& (get node OBJ_HEADER) 0xf))
     )
 
 (def MX_HEAD  1)
@@ -379,7 +393,7 @@
     )
 
 (fun get_header_arg (node)
-    (var header (get node 0))
+    (var header (get node OBJ_HEADER))
     (return (>> header 5))
     )
 
@@ -406,18 +420,18 @@
     (var n (strlen text))
     (var data (allocate 8))
     (reject_multibyte "string" text n)
-    (set data 0 (make_header StringT 0 n))
-    (set data 1 text)
+    (set data OBJ_HEADER (make_header StringT 0 n))
+    (set data STR_TEXT text)
     (return data)
     )
 
 (fun cstr (s)
-    (return (strndup (get s 1) (str_len s)))
+    (return (strndup (get s STR_TEXT) (str_len s)))
     )
 
 (fun str_text (str)
     (expect "str_text" StringT str)
-    (return (get str 1))
+    (return (get str STR_TEXT))
     )
 
 ; hash and equality of the strings with a length (the text may hold \0)
@@ -453,8 +467,8 @@
     (if data (return data))
     (var name (strndup text n))
     (var sym (allocate 8))
-    (set sym 0 0)
-    (set sym 1 name)
+    (set sym OBJ_HEADER 0)
+    (set sym SYM_NAME name)
     (= sym_probe_len n)
     (table_insert symtable name sym)
     (return sym)
@@ -466,7 +480,7 @@
 
 (fun sym_name (sym)
     (expect "sym_name" SymbolT sym)
-    (return (get sym 1))
+    (return (get sym SYM_NAME))
     )
 
 (fun symhash (sym)
@@ -576,23 +590,23 @@
 ; Cons is a node of the head and the tail
 (fun list_nil ()
     (var l (allocate 8))
-    (set l 0 (make_header ListT 0 0))
+    (set l OBJ_HEADER (make_header ListT 0 0))
     (return l)
     )
 
 (fun list_cons (a b)
     (var l (allocate 12))
-    (set l 0 (make_header ListT 0 2))
-    (set l 1 a)
-    (set l 2 b)
+    (set l OBJ_HEADER (make_header ListT 0 2))
+    (set l LIST_HEAD a)
+    (set l LIST_TAIL b)
     (return l)
     )
 
 (fun listhash (l)
     (var h 5381)
     (while (== (get_header_arg l) 2) (do
-        (= h (+ (+ (<< h 5) h) (hash (get l 1))))
-        (= l (get l 2))
+        (= h (+ (+ (<< h 5) h) (hash (get l LIST_HEAD))))
+        (= l (get l LIST_TAIL))
         ))
     (return h)
     )
@@ -600,9 +614,9 @@
 (fun list_values_equal (a b)
     (while (&& (== (gettag a) ListT) (&& (== (gettag b) ListT) (== (get_header_arg a) 2))) (do
         (if (!= (get_header_arg b) 2) (return 0))
-        (if (! (values_equal (get a 1) (get b 1))) (return 0))
-        (= a (get a 2))
-        (= b (get b 2))
+        (if (! (values_equal (get a LIST_HEAD) (get b LIST_HEAD))) (return 0))
+        (= a (get a LIST_TAIL))
+        (= b (get b LIST_TAIL))
         ))
     (if (&& (== (gettag a) ListT) (== (gettag b) ListT))
         (do
@@ -633,8 +647,10 @@
     (return h)
     )
 
+(def PA_KIND  1)
+
 (fun packedarrayhash (a)
-    (return (+ (* (strhash_n (packedarray_data a) (* (get_header_arg a) (packedarray_size (get a 1)))) 31) (get a 1)))
+    (return (+ (* (strhash_n (packedarray_data a) (* (get_header_arg a) (packedarray_size (get a PA_KIND)))) 31) (get a PA_KIND)))
     )
 
 (fun hash (e)
@@ -647,7 +663,7 @@
         ))
     (if (== t BigT) (return (big_hash e)))
     (if (== t SymbolT) (return (symhash e)))
-    (if (== t StringT) (return (strhash_n (get e 1) (get_header_arg e))))
+    (if (== t StringT) (return (strhash_n (get e STR_TEXT) (get_header_arg e))))
     (if (== t MexprT) (return (mexprhash e)))
     (if (== t ListT) (return (listhash e)))
     (if (== t ArrayT) (return (arrayhash e)))
@@ -729,11 +745,14 @@
     (return global_table)
     )
 
+(def GLOBAL_VALUE  0)
+(def GLOBAL_NAME   1)
+
 (fun define_global (sym)
     (var cell (allocate 8))
     (var table (current_table))
-    (set cell 0 0)
-    (set cell 1 sym)
+    (set cell GLOBAL_VALUE 0)
+    (set cell GLOBAL_NAME sym)
     (table_set table sym cell)
     (return cell)
     )
@@ -781,8 +800,8 @@
 
 (fun str_values_equal (a b)
     (var n (get_header_arg a))
-    (var pa (get a 1))
-    (var pb (get b 1))
+    (var pa (get a STR_TEXT))
+    (var pb (get b STR_TEXT))
     (if (!= n (get_header_arg b)) (return 0))
     (while (> n 0) (do
         (if (!= (getb pa) (getb pb)) (return 0))
@@ -828,9 +847,9 @@
         (return 1)
         ))
     (if (&& (== (gettag a) PackedArrayT) (== (gettag b) PackedArrayT)) (do
-        (if (!= (get a 1) (get b 1)) (return 0))
+        (if (!= (get a PA_KIND) (get b PA_KIND)) (return 0))
         (if (!= (get_header_arg a) (get_header_arg b)) (return 0))
-        (= n (* (get_header_arg a) (packedarray_size (get a 1))))
+        (= n (* (get_header_arg a) (packedarray_size (get a PA_KIND))))
         (return (bytes_equal (packedarray_data a) (packedarray_data b) n))
         ))
     (if (&& (== (gettag a) DataT) (== (gettag b) DataT)) (do
@@ -951,7 +970,7 @@
     )
 
 (fun fprint_packedarray (chan e)
-    (var kind (get e 1))
+    (var kind (get e PA_KIND))
     (fputs chan "<")
     (fputs chan (packedarray_kind_text kind))
     (fputs chan "[")
@@ -965,8 +984,8 @@
     (while (== (get_header_arg e) 2) (do
         (if (! first) (fputs chan ", "))
         (= first 0)
-        (fprint chan (get e 1))
-        (= e (get e 2))
+        (fprint chan (get e LIST_HEAD))
+        (= e (get e LIST_TAIL))
         (if (!= (gettag e) ListT) (do
             (fputs chan " :: ")
             (fprint chan e)
@@ -1291,15 +1310,15 @@
 
 (fun rest_str (text raw)
     (if (u> raw parse_end) (= raw parse_end))
-    (var len (- (get_header_arg text) (- raw (get text 1))))
+    (var len (- (get_header_arg text) (- raw (get text STR_TEXT))))
     (return (str_n raw len))
     )
 
 (fun parse (text)
     (char[] 4 ret)
     (expect "parse" StringT text)
-    (= parse_end (+ (get text 1) (str_len text)))
-    (var raw (skip_spaces (get text 1)))
+    (= parse_end (+ (get text STR_TEXT) (str_len text)))
+    (var raw (skip_spaces (get text STR_TEXT)))
     (if (>= raw parse_end)
         (return (tup2 (mexpr0 EofS) (rest_str text raw)))
         )
@@ -1458,6 +1477,12 @@
 (def CX_BLOCK    6)
 (def CX_TOPLEVEL 7)
 
+(def CENV_SYM    0)
+(def CENV_LEVEL  1)
+(def CENV_SLOT   2)
+(def CENV_NEXT   3)
+(def ENV_PARENT  0)
+
 (long cbuf_pos)
 (long cbuf_end)
 (long cctx)
@@ -1542,10 +1567,10 @@
     (var slot (get cctx CX_NSLOTS))
     (var ent (allocate 16))
     (set cctx CX_NSLOTS (+ slot 1))
-    (set ent 0 sym)
-    (set ent 1 (get cctx CX_LEVEL))
-    (set ent 2 slot)
-    (set ent 3 cenv)
+    (set ent CENV_SYM sym)
+    (set ent CENV_LEVEL (get cctx CX_LEVEL))
+    (set ent CENV_SLOT slot)
+    (set ent CENV_NEXT cenv)
     (= cenv ent)
     (return slot)
     )
@@ -1553,8 +1578,8 @@
 (fun cenv_lookup (sym)
     (var ent cenv)
     (while ent (do
-        (if (== (get ent 0) sym) (return ent))
-        (= ent (get ent 3))
+        (if (== (get ent CENV_SYM) sym) (return ent))
+        (= ent (get ent CENV_NEXT))
         ))
     (return 0)
     )
@@ -1600,8 +1625,8 @@
     (if ent
         (do
             (emit OP_LOAD)
-            (emit (- (get cctx CX_LEVEL) (get ent 1)))
-            (emit (get ent 2))
+            (emit (- (get cctx CX_LEVEL) (get ent CENV_LEVEL)))
+            (emit (get ent CENV_SLOT))
             (emit sym)
             )
         (do
@@ -1618,8 +1643,8 @@
 (fun check_param_unique (sym)
     (var ent cenv)
     (while (!= ent param_base) (do
-        (if (== (get ent 0) sym) (compile_error "not implemented: duplicate parameter name" sym))
-        (= ent (get ent 3))
+        (if (== (get ent CENV_SYM) sym) (compile_error "not implemented: duplicate parameter name" sym))
+        (= ent (get ent CENV_NEXT))
         ))
     )
 
@@ -1784,7 +1809,7 @@
         (return 0)
         ))
     (= ent (cenv_lookup x))
-    (if (&& ent (== (get ent 1) (get cctx CX_LEVEL))) (return 1))
+    (if (&& ent (== (get ent CENV_LEVEL) (get cctx CX_LEVEL))) (return 1))
     (return 0)
     )
 
@@ -1896,8 +1921,8 @@
         (if ent
             (do
                 (emit OP_STORE)
-                (emit (- (get cctx CX_LEVEL) (get ent 1)))
-                (emit (get ent 2))
+                (emit (- (get cctx CX_LEVEL) (get ent CENV_LEVEL)))
+                (emit (get ent CENV_SLOT))
                 )
             (do
                 (emit OP_GSET)
@@ -2143,7 +2168,7 @@
 
 (fun new_env (code parent)
     (var env (allocate (* 4 (+ 1 (get code C_NSLOTS)))))
-    (set env 0 parent)
+    (set env ENV_PARENT parent)
     (return env)
     )
 
@@ -2522,7 +2547,7 @@
                 (+= vm_pc 12)
                 (= env vm_env)
                 (while (> d 0) (do
-                    (= env (get env 0))
+                    (= env (get env ENV_PARENT))
                     (-= d 1)
                     ))
                 (= v (get env (+ i 1)))
@@ -2536,7 +2561,7 @@
                 (+= vm_pc 8)
                 (= env vm_env)
                 (while (> d 0) (do
-                    (= env (get env 0))
+                    (= env (get env ENV_PARENT))
                     (-= d 1)
                     ))
                 (set env (+ i 1) (get (- vm_sp 4)))
@@ -2544,20 +2569,20 @@
             (OP_GLOAD (do
                 (= cell (get vm_pc))
                 (+= vm_pc 4)
-                (= v (get cell 0))
-                (if (! v) (runtime_error "undefined variable: " (get cell 1)))
+                (= v (get cell GLOBAL_VALUE))
+                (if (! v) (runtime_error "undefined variable: " (get cell GLOBAL_NAME)))
                 (set vm_sp v)
                 (+= vm_sp 4)
                 ))
             (OP_GDEF (do
                 (= cell (get vm_pc))
                 (+= vm_pc 4)
-                (set cell 0 (get (- vm_sp 4)))
+                (set cell GLOBAL_VALUE (get (- vm_sp 4)))
                 ))
             (OP_GSET (do
                 (= cell (get vm_pc))
                 (+= vm_pc 4)
-                (set cell 0 (get (- vm_sp 4)))
+                (set cell GLOBAL_VALUE (get (- vm_sp 4)))
                 ))
             (OP_POP (-= vm_sp 4))
             (OP_JMP (do
@@ -2626,6 +2651,11 @@
 
 (def BIG_BASE 32768)
 (def BIG_MASK 32767)
+(def BIG_DIGIT0  1)
+(def BIG_DIGIT1  2)
+(def BIG_DIGIT2  3)
+(def BIG_DIGIT3  4)
+(def BIG_DIGIT4  5)
 
 (fun is_num (v)
     (if (& v 1) (return 1))
@@ -2693,9 +2723,9 @@
         (= x (- x))
         ))
     (= b (big_new 3 neg))
-    (set b 1 (& x BIG_MASK))
-    (set b 2 (& (>> x 15) BIG_MASK))
-    (set b 3 (>> x 30))
+    (set b BIG_DIGIT0 (& x BIG_MASK))
+    (set b BIG_DIGIT1 (& (>> x 15) BIG_MASK))
+    (set b BIG_DIGIT2 (>> x 30))
     (return b)
     )
 
@@ -2710,9 +2740,9 @@
     (var d2 0)
     (var limit 0)
     (if (<= n 3) (do
-        (if (>= n 1) (= v (get b 1)))
-        (if (>= n 2) (= v (| v (<< (get b 2) 15))))
-        (if (>= n 3) (= d2 (get b 3)))
+        (if (>= n 1) (= v (get b BIG_DIGIT0)))
+        (if (>= n 2) (= v (| v (<< (get b BIG_DIGIT1) 15))))
+        (if (>= n 3) (= d2 (get b BIG_DIGIT2)))
         (if (<= d2 1) (do
             (= v (| v (<< d2 30)))
             (= limit (+ (- (<< 1 30) 1) neg))
@@ -2860,7 +2890,7 @@
         (return 0)
         ))
     (if (== lb 1) (do
-        (set r 1 (mag_divsmall a (get b 1) q))
+        (set r BIG_DIGIT0 (mag_divsmall a (get b BIG_DIGIT0) q))
         (return 0)
         ))
     (= d (/ BIG_BASE (+ (get b lb) 1)))
@@ -3043,7 +3073,7 @@
 
 (fun big_print (chan b)
     (var s (big_to_str b))
-    (write chan (get s 1) (str_len s))
+    (write chan (get s STR_TEXT) (str_len s))
     )
 
 (fun big_to_str_base (b base)
@@ -3125,7 +3155,7 @@
 
 (fun parse_big (text neg)
     (var n (str_len text))
-    (var s (get text 1))
+    (var s (get text STR_TEXT))
     (var i 0)
     (var base 10)
     (var d 0)
@@ -3348,8 +3378,8 @@
 ; a string object for text of length n (text is not copied)
 (fun str_n (text n)
     (var data (allocate 8))
-    (set data 0 (make_header StringT 0 n))
-    (set data 1 text)
+    (set data OBJ_HEADER (make_header StringT 0 n))
+    (set data STR_TEXT text)
     (return data)
     )
 
@@ -3366,7 +3396,7 @@
     (expect "str_ord" StringT s)
     (= n (index_arg "str_ord" i))
     (if (|| (< n 0) (>= n (str_len s))) (named_error "str_ord" "index out of range: " i))
-    (return (fixnum (getb (get s 1) n)))
+    (return (fixnum (getb (get s STR_TEXT) n)))
     )
 
 ; str_sub(s, i, j): bytes from i to j-1. The text is shared when j is the end.
@@ -3381,7 +3411,7 @@
     (if (|| (< i 0) (|| (> j len) (> i j))) (do
         (runtime_error "str_sub: index out of range: " (mexpr3 TupleS s oi oj))
         ))
-    (return (str_n (+ (get s 1) i) (- j i)))
+    (return (str_n (+ (get s STR_TEXT) i) (- j i)))
     )
 
 (fun p_strcat (a b)
@@ -3393,8 +3423,8 @@
     (= n (str_len a))
     (= m (str_len b))
     (= text (allocate (+ n m)))
-    (memcpy text (get a 1) n)
-    (memcpy (+ text n) (get b 1) m)
+    (memcpy text (get a STR_TEXT) n)
+    (memcpy (+ text n) (get b STR_TEXT) m)
     (return (str_n text (+ n m)))
     )
 
@@ -3426,7 +3456,7 @@
     (= i 0)
     (while (< i count) (do
         (= item (get a (+ i first)))
-        (memcpy (+ text pos) (get item 1) (str_len item))
+        (memcpy (+ text pos) (get item STR_TEXT) (str_len item))
         (+= pos (str_len item))
         (+= i 1)
         ))
@@ -3446,8 +3476,8 @@
     (= n (str_len s))
     (= m (str_len part))
     (if (|| (< i 0) (> i n)) (named_error "str_find" "index out of range: " from))
-    (= sp (get s 1))
-    (= pp (get part 1))
+    (= sp (get s STR_TEXT))
+    (= pp (get part STR_TEXT))
     (while (<= (+ i m) n) (do
         (= k 0)
         (while (&& (< k m) (== (getb sp (+ i k)) (getb pp k))) (+= k 1))
@@ -3467,8 +3497,8 @@
     (= n (str_len a))
     (if (< (str_len b) n) (= n (str_len b)))
     (while (< i n) (do
-        (= x (getb (get a 1) i))
-        (= y (getb (get b 1) i))
+        (= x (getb (get a STR_TEXT) i))
+        (= y (getb (get b STR_TEXT) i))
         (if (< x y) (return (fixnum -1)))
         (if (> x y) (return (fixnum 1)))
         (+= i 1)
@@ -3479,7 +3509,7 @@
     )
 
 (fun expect_no_null (name s)
-    (var p (get s 1))
+    (var p (get s STR_TEXT))
     (var n (str_len s))
     (while (> n 0) (do
         (if (== (getb p) 0) (named_error name "string contains NULL: " s))
@@ -3491,7 +3521,7 @@
 (fun p_intern (s)
     (expect "sym_intern" StringT s)
     (expect_no_null "sym_intern" s)
-    (return (sym_n (get s 1) (str_len s)))
+    (return (sym_n (get s STR_TEXT) (str_len s)))
     )
 
 ; sym_name(s): the name of the symbol s as a string (the inverse of sym_intern)
@@ -3562,13 +3592,13 @@
 (fun p_list_head (l)
     (expect "list_head" ListT l)
     (if (== (get_header_arg l) 0) (runtime_error "list_head: the list is empty: " l))
-    (return (get l 1))
+    (return (get l LIST_HEAD))
     )
 
 (fun p_list_tail (l)
     (expect "list_tail" ListT l)
     (if (== (get_header_arg l) 0) (runtime_error "list_tail: the list is empty: " l))
-    (return (get l 2))
+    (return (get l LIST_TAIL))
     )
 
 (fun p_array_len (a)
@@ -3666,7 +3696,7 @@
     (if (|| (< i 0) (> i 0x7ffffff)) (runtime_error "bad packedarray length: " n))
     (= a (allocate (+ 8 (* i (packedarray_size kind)))))
     (set a 0 (make_header PackedArrayT 1 i))
-    (set a 1 kind)
+    (set a PA_KIND kind)
     (return a)
     )
 
@@ -3695,16 +3725,16 @@
 
 (fun p_packedarray_kind (a)
     (expect "packedarray_kind" PackedArrayT a)
-    (return (sym (packedarray_kind_text (get a 1))))
+    (return (sym (packedarray_kind_text (get a PA_KIND))))
     )
 
 (fun num_from_words (lo hi neg)
     (var b (big_new 5 neg))
-    (set b 1 (& lo BIG_MASK))
-    (set b 2 (& (>> lo 15) BIG_MASK))
-    (set b 3 (& (| (>> lo 30) (<< hi 2)) BIG_MASK))
-    (set b 4 (& (>> hi 13) BIG_MASK))
-    (set b 5 (>> hi 28))
+    (set b BIG_DIGIT0 (& lo BIG_MASK))
+    (set b BIG_DIGIT1 (& (>> lo 15) BIG_MASK))
+    (set b BIG_DIGIT2 (& (| (>> lo 30) (<< hi 2)) BIG_MASK))
+    (set b BIG_DIGIT3 (& (>> hi 13) BIG_MASK))
+    (set b BIG_DIGIT4 (>> hi 28))
     (return (big_norm b neg))
     )
 
@@ -3778,9 +3808,9 @@
         (= x (- 0 x))
         ))
     (= b (big_new 3 neg))
-    (set b 1 (& x BIG_MASK))
-    (set b 2 (& (>> x 15) BIG_MASK))
-    (set b 3 (>> x 30))
+    (set b BIG_DIGIT0 (& x BIG_MASK))
+    (set b BIG_DIGIT1 (& (>> x 15) BIG_MASK))
+    (set b BIG_DIGIT2 (>> x 30))
     (return b)
     )
 
@@ -3788,13 +3818,13 @@
     (var mag 0)
     (check_num "packedarray_set" v)
     (if (& v 1) (return (fixnum_to_int v)))
-    (= mag (| (| (get v 1) (<< (get v 2) 15)) (<< (get v 3) 30)))
+    (= mag (| (| (get v BIG_DIGIT0) (<< (get v BIG_DIGIT1) 15)) (<< (get v BIG_DIGIT2) 30)))
     (if (== (big_ulen v) 3) (do
-        (if (== (get v 3) 1) (do
+        (if (== (get v BIG_DIGIT2) 1) (do
             (if (big_neg v) (return (- 0 mag)))
             (return mag)
             ))
-        (if (&& (&& (== (get v 3) 2) (big_neg v)) (== (| (get v 1) (get v 2)) 0))
+        (if (&& (&& (== (get v BIG_DIGIT2) 2) (big_neg v)) (== (| (get v BIG_DIGIT0) (get v BIG_DIGIT1)) 0))
             (return mag))
         ))
     (runtime_error "packedarray_set: not an i32: " v)
@@ -3807,7 +3837,7 @@
     (var d 0)
     (var x 0)
     (= n (packedarray_index "packedarray_get" a i))
-    (= kind (get a 1))
+    (= kind (get a PA_KIND))
     (= d (packedarray_data a))
     (if (>= kind 5) (return (packedarray_get_wide d n kind)))
     (if (== kind 0) (return (fixnum (getb d n))))
@@ -3831,7 +3861,7 @@
     (var d 0)
     (var x 0)
     (= n (packedarray_index "packedarray_set" a i))
-    (= kind (get a 1))
+    (= kind (get a PA_KIND))
     (= d (packedarray_data a))
     (if (>= kind 5) (return (packedarray_set_wide d n kind v)))
     (if (== kind 2) (= x (i32_arg v))
@@ -3871,14 +3901,14 @@
     (var tmp 0)
     (expect "packedarray_copy" PackedArrayT dst)
     (expect "packedarray_copy" PackedArrayT src)
-    (if (!= (get dst 1) (get src 1)) (runtime_error "packedarray_copy: kinds differ: " src))
+    (if (!= (get dst PA_KIND) (get src PA_KIND)) (runtime_error "packedarray_copy: kinds differ: " src))
     (= d (index_arg "packedarray_copy" di))
     (= s (index_arg "packedarray_copy" si))
     (= cnt (index_arg "packedarray_copy" n))
     (if (|| (< cnt 0) (|| (< d 0) (|| (< s 0)
         (|| (> (+ d cnt) (get_header_arg dst)) (> (+ s cnt) (get_header_arg src))))))
         (runtime_error "packedarray_copy: index out of range: " n))
-    (= size (packedarray_size (get dst 1)))
+    (= size (packedarray_size (get dst PA_KIND)))
     ; an overlapping copy in one array goes through a temporary copy
     (if (== dst src) (do
         (= tmp (allocate (+ (* cnt size) 1)))
@@ -3916,14 +3946,14 @@
     (expect "os_write_file" StringT path)
     (expect_no_null "os_write_file" path)
     (expect "os_write_file" StringT x)
-    (return (write_all path (get x 1) (str_len x)))
+    (return (write_all path (get x STR_TEXT) (str_len x)))
     )
 
 (fun p_write_bytes (path x)
     (expect "os_write_bytes" StringT path)
     (expect_no_null "os_write_bytes" path)
     (expect "os_write_bytes" PackedArrayT x)
-    (if (!= (get x 1) 0) (runtime_error "os_write_bytes: u8 array is expected: " x))
+    (if (!= (get x PA_KIND) 0) (runtime_error "os_write_bytes: u8 array is expected: " x))
     (return (write_all path (packedarray_data x) (get_header_arg x)))
     )
 
@@ -3945,7 +3975,7 @@
         ))
     (= a (allocate (+ 8 size)))
     (set a 0 (make_header PackedArrayT 1 size))
-    (set a 1 0)
+    (set a PA_KIND 0)
     (while (< r size) (do
         (= m (read fd (+ (packedarray_data a) r) (- size r)))
         (if (<= m 0) (do
@@ -4187,7 +4217,7 @@
     (if (< cap 8192) (= cap 8192))
     (= b (allocate (+ 8 cap)))
     (set b 0 (make_header PackedArrayT 1 cap))
-    (set b 1 0)
+    (set b PA_KIND 0)
     (if a (memcpy (packedarray_data b) (packedarray_data a) len))
     (return b)
     )
@@ -4198,6 +4228,9 @@
     (reject_multibyte "os_run" data len)
     (return (str_n data len))
     )
+
+(def PIPE_READ   0)
+(def PIPE_WRITE  1)
 
 (fun spawn_pipe (p flags)
     (if (< (syscall SYS_PIPE2 p flags) 0) (runtime_error "os_run: cannot create a pipe" noneS))
@@ -4264,38 +4297,38 @@
     (= pid (syscall SYS_FORK))
     (if (< pid 0) (return (io_err "fork" path)))
     (if (== pid 0) (do
-        (syscall SYS_DUP2 (get inp 0) 0)
-        (syscall SYS_DUP2 (get outp 1) 1)
-        (syscall SYS_DUP2 (get errp 1) 2)
-        (close (get inp 0))
-        (close (get inp 1))
-        (close (get outp 0))
-        (close (get outp 1))
-        (close (get errp 0))
-        (close (get errp 1))
-        (close (get failp 0))
+        (syscall SYS_DUP2 (get inp PIPE_READ) 0)
+        (syscall SYS_DUP2 (get outp PIPE_WRITE) 1)
+        (syscall SYS_DUP2 (get errp PIPE_WRITE) 2)
+        (close (get inp PIPE_READ))
+        (close (get inp PIPE_WRITE))
+        (close (get outp PIPE_READ))
+        (close (get outp PIPE_WRITE))
+        (close (get errp PIPE_READ))
+        (close (get errp PIPE_WRITE))
+        (close (get failp PIPE_READ))
         (syscall SYS_SIGNAL 13 0)
         (if (> (str_len dir) 0) (do
             (if (< (syscall SYS_CHDIR dirc) 0) (do
                 (setb one 0 1)
-                (write (get failp 1) one 1)
+                (write (get failp PIPE_WRITE) one 1)
                 (exit 127)
                 ))
             ))
         (syscall SYS_EXECVE (get argvp 0) argvp envp)
         (setb one 0 1)
-        (write (get failp 1) one 1)
+        (write (get failp PIPE_WRITE) one 1)
         (exit 127)
         ))
-    (close (get inp 0))
-    (close (get outp 1))
-    (close (get errp 1))
-    (close (get failp 1))
+    (close (get inp PIPE_READ))
+    (close (get outp PIPE_WRITE))
+    (close (get errp PIPE_WRITE))
+    (close (get failp PIPE_WRITE))
     (syscall SYS_SIGNAL 13 1)
     (= in_len (str_len input))
-    (= fd0 (get inp 1))
-    (= fd1 (get outp 0))
-    (= fd2 (get errp 0))
+    (= fd0 (get inp PIPE_WRITE))
+    (= fd1 (get outp PIPE_READ))
+    (= fd2 (get errp PIPE_READ))
     (if (== in_len 0) (do
         (close fd0)
         (= fd0 -1)
@@ -4312,7 +4345,7 @@
             (if (&& (>= fd0 0) (pollfd_ready pf 0)) (do
                 (= chunk (- in_len in_pos))
                 (if (> chunk 4096) (= chunk 4096))
-                (= r (write fd0 (+ (get input 1) in_pos) chunk))
+                (= r (write fd0 (+ (get input STR_TEXT) in_pos) chunk))
                 (if (> r 0) (+= in_pos r))
                 (if (|| (<= r 0) (>= in_pos in_len)) (do
                     (close fd0)
@@ -4340,8 +4373,8 @@
             ))
         ))
     (syscall SYS_WAIT4 pid status 0 0)
-    (= r (read (get failp 0) one 1))
-    (close (get failp 0))
+    (= r (read (get failp PIPE_READ) one 1))
+    (close (get failp PIPE_READ))
     (if (> r 0) (return (io_err "exec" path)))
     (= st (get status 0))
     (= rv -1)
@@ -4373,8 +4406,8 @@
 (fun name_less (a b)
     (var na (str_len a))
     (var nb (str_len b))
-    (var pa (get a 1))
-    (var pb (get b 1))
+    (var pa (get a STR_TEXT))
+    (var pb (get b STR_TEXT))
     (var i 0)
     (while 1 (do
         (if (== i na) (do
@@ -4485,9 +4518,9 @@
 (fun init_sysinfo ()
     (var features (allocate 4))
     (set features 0 (make_header ArrayT 1 0))
-    (set (define_global (sym "planck_target")) 0 (str_from_c "i386-linux"))
-    (set (define_global (sym "planck_version")) 0 (str_from_c (planck_version_text)))
-    (set (define_global (sym "planck_features")) 0 features)
+    (set (define_global (sym "planck_target")) GLOBAL_VALUE (str_from_c "i386-linux"))
+    (set (define_global (sym "planck_version")) GLOBAL_VALUE (str_from_c (planck_version_text)))
+    (set (define_global (sym "planck_features")) GLOBAL_VALUE features)
     )
 
 (fun print_version ()
@@ -4516,13 +4549,16 @@ features:
 (def SYS_CLOCK_GETTIME64 403)
 (def CLOCK_REALTIME 0)
 (char[] 16 clock_ts)
+(def TS_SEC_LO  0)
+(def TS_SEC_HI  1)
+(def TS_NSEC    2)
 
 (fun p_time_ns ()
     (if (< (syscall SYS_CLOCK_GETTIME64 CLOCK_REALTIME clock_ts) 0)
         (runtime_error "os_time_ns failed" noneS))
-    (var lo (get clock_ts 0))
-    (var hi (get clock_ts 1))
-    (var nsec (fixnum (get clock_ts 2)))
+    (var lo (get clock_ts TS_SEC_LO))
+    (var hi (get clock_ts TS_SEC_HI))
+    (var nsec (fixnum (get clock_ts TS_NSEC)))
     (var upper (p_add (p_mul (fixnum hi) (fixnum 65536)) (fixnum (>> lo 16))))
     (var sec (p_add (p_mul upper (fixnum 65536)) (fixnum (& lo 65535))))
     (var micro (p_mul sec (fixnum 1000000)))
@@ -4560,7 +4596,7 @@ features:
 (fun defines_type (name)
     (var s (sym name))
     (var t (new_type s))
-    (set (define_global s) 0 t)
+    (set (define_global s) GLOBAL_VALUE t)
     (return t)
     )
 
