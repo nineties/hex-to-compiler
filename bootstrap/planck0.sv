@@ -230,13 +230,14 @@
     (return table)
     )
 
-(fun table_lookup (table key)
-    (var size (get table 0))
+(fun table_slot (table key)
     (var hash_func (get table 1))
-    (var equal_func (get table 2))
+    (return (+ 3 (& (hash_func key) (- (get table 0) 1))))
+    )
 
-    (var idx (& (hash_func key) (- size 1)))
-    (var ent (get table (+ 3 idx)))
+(fun table_lookup (table key)
+    (var equal_func (get table 2))
+    (var ent (get table (table_slot table key)))
     (while ent (do
         (if (equal_func (get ent 0) key) (return (get ent 1)))
         (= ent (get ent 2))
@@ -245,47 +246,36 @@
     )
 
 (fun table_insert (table key val)
-    (var size (get table 0))
-    (var hash_func (get table 1))
-    (var equal_func (get table 2))
-
-    (var idx (& (hash_func key) (- size 1)))
-    (var ent (get table (+ 3 idx)))
+    (var slot (table_slot table key))
     (var new_ent (allocate (* 4 3)))
     (set new_ent 0 key)
     (set new_ent 1 val)
-    (set new_ent 2 ent)
-    (set table (+ 3 idx) new_ent)
+    (set new_ent 2 (get table slot))
+    (set table slot new_ent)
     )
 
-(fun table_update (table key val)
-    (var size (get table 0))
-    (var hash_func (get table 1))
+(fun table_set (table key val)
     (var equal_func (get table 2))
-
-    (var idx (& (hash_func key) (- size 1)))
-    (var ent (get table (+ 3 idx)))
+    (var ent (get table (table_slot table key)))
     (while ent (do
         (if (equal_func (get ent 0) key) (do
             (set ent 1 val)
-            (return 1)
+            (return 0)
             ))
         (= ent (get ent 2))
         ))
+    (table_insert table key val)
     (return 0)
     )
 
 (fun table_remove (table key)
-    (var size (get table 0))
-    (var hash_func (get table 1))
     (var equal_func (get table 2))
-
-    (var idx (& (hash_func key) (- size 1)))
-    (var ent (get table (+ 3 idx)))
+    (var slot (table_slot table key))
+    (var ent (get table slot))
     (var prev 0)
     (while ent (do
         (if (equal_func (get ent 0) key) (do
-            (if prev (set prev 2 (get ent 2)) (set table (+ 3 idx) (get ent 2)))
+            (if prev (set prev 2 (get ent 2)) (set table slot (get ent 2)))
             (return 1)
             ))
         (= prev ent)
@@ -739,8 +729,7 @@
     (var table (current_table))
     (set cell 0 0)
     (set cell 1 sym)
-    (if (! (table_update table sym cell))
-        (table_insert table sym cell))
+    (table_set table sym cell)
     (return cell)
     )
 
